@@ -29,7 +29,7 @@ const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 const READ_ONLY_ACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   browser: new Set(['navigate', 'snapshot', 'screenshot', 'scroll', 'wait', 'console']),
   docx: new Set(['open', 'read']),
-  design: new Set(['list', 'open', 'versions', 'comments']),
+  design: new Set(['list', 'open', 'versions', 'comments', 'compare']),
   memory: new Set(['view']),
 };
 
@@ -52,7 +52,9 @@ export function blockedInPlanMode(name: string, args: Record<string, unknown>, m
     const action = typeof args.action === 'string' ? args.action.trim() : '';
     if (!actions.has(action)) return true;
     // เปิดเอกสารใหม่พร้อม discard = ทิ้งการแก้ที่ผู้ใช้ยังไม่ได้บันทึก
-    return name === 'docx' && action === 'open' && isTrue(args.discard);
+    if (name === 'docx' && action === 'open' && isTrue(args.discard)) return true;
+    // A screenshot saved to a file writes to the workspace
+    return name === 'browser' && action === 'screenshot' && typeof args.save_as === 'string' && args.save_as.trim() !== '';
   }
   if (name.startsWith(MCP_TOOL_PREFIX)) return !mcp?.isReadOnly(name);
   return true;

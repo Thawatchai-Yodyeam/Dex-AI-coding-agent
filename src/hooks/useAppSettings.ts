@@ -101,6 +101,7 @@ function loadSettings(): AppSettings {
       reasoningEffort,
       language: parsed.language === 'en' ? 'en' : 'th',
       planMode: parsed.planMode === true,
+      learnMode: parsed.learnMode === true,
       webSearchProvider:
         parsed.webSearchProvider === 'brave' || parsed.webSearchProvider === 'tavily' ? parsed.webSearchProvider : 'off',
       claudeWebSearch: parsed.claudeWebSearch === true,

@@ -40,8 +40,8 @@ export const BrowserPane: React.FC<{
   t: Translation;
   onStartDesign: () => void;
   agentRunning: boolean;
-  onSendDesignComments: (prompt: string) => boolean;
-}> = ({ t, onStartDesign, agentRunning, onSendDesignComments }) => {
+  onSendToChat: (prompt: string) => boolean;
+}> = ({ t, onStartDesign, agentRunning, onSendToChat }) => {
   const state = useSyncExternalStore(browserPane.subscribe, browserPane.getState);
   const design = useSyncExternalStore(designCanvas.subscribe, designCanvas.getState);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -123,10 +123,10 @@ export const BrowserPane: React.FC<{
       <>
         <div className="resize-x" onMouseDown={startResize} title={t.dragToResize} aria-hidden="true" />
         <aside className="browser-pane" style={{ width }} aria-label={t.designTitle}>
-          <DesignToolbar state={design} t={t} onStartDesign={onStartDesign} />
+          <DesignToolbar state={design} t={t} onStartDesign={onStartDesign} onBuild={onSendToChat} agentRunning={agentRunning} />
           <DesignPages state={design} t={t} />
           <DesignNotices state={design} t={t} />
-          <DesignComments state={design} t={t} agentRunning={agentRunning} onSend={onSendDesignComments} />
+          <DesignComments state={design} t={t} agentRunning={agentRunning} onSend={onSendToChat} />
           <DesignStage state={design} t={t} frameRef={viewportRef} onStartDesign={onStartDesign} />
         </aside>
       </>

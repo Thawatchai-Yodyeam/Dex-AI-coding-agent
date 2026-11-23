@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  CodeXml,
   Columns3,
   Download,
   ExternalLink,
@@ -25,7 +26,14 @@ import type { Translation } from '../utils/i18n';
 const DEVICE_ICONS: Record<DesignDevice, typeof Monitor> = { desktop: Monitor, tablet: Tablet, mobile: Smartphone };
 const DEVICES: DesignDevice[] = ['desktop', 'tablet', 'mobile'];
 
-export const DesignToolbar: React.FC<{ state: DesignCanvasState; t: Translation; onStartDesign: () => void }> = ({ state, t, onStartDesign }) => {
+export const DesignToolbar: React.FC<{
+  state: DesignCanvasState;
+  t: Translation;
+  onStartDesign: () => void;
+  /** Ask the agent to build the open page into the workspace's app. Returns false if the chat cannot take it yet */
+  onBuild: (prompt: string) => boolean;
+  agentRunning: boolean;
+}> = ({ state, t, onStartDesign, onBuild, agentRunning }) => {
   const { project, versions, viewing, device, url, commenting, compare } = state;
   if (!project) {
     return (
@@ -101,6 +109,16 @@ export const DesignToolbar: React.FC<{ state: DesignCanvasState; t: Translation;
           </select>
         </label>
       )}
+      <button
+        type="button"
+        className="chip-btn chip-outline design-build"
+        onClick={() => onBuild(t.designBuildPrompt(project.title, project.id, state.page, device))}
+        disabled={!url || viewing !== null || compare || agentRunning}
+        title={t.designBuildHint}
+      >
+        <CodeXml size={14} aria-hidden="true" />
+        <span>{t.designBuild}</span>
+      </button>
       <button type="button" className="icon-btn icon-btn-sm" onClick={() => void designCanvas.show()} aria-label={t.browserReload} title={t.browserReload}>
         <RotateCw size={15} aria-hidden="true" />
       </button>

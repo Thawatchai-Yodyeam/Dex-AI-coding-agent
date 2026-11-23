@@ -22,6 +22,7 @@ import { useAppSettings } from './hooks/useAppSettings';
 import { useResizablePanel } from './hooks/useResizablePanel';
 import { useChatSessions } from './hooks/useChatSessions';
 import { useAgentChat, type UseAgentChatReturn } from './hooks/useAgentChat';
+import { leftLearnTodos } from './services/agent/learnMode';
 import './App.css';
 
 const MAX_TERMINAL_LINES = 1000;
@@ -89,6 +90,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
     onAddPermissionRule: (rule) =>
       setSettings((prev) => ({ ...prev, permissionRules: [...(prev.permissionRules ?? []), rule] })),
     onSetPlanMode: (on) => setSettings((prev) => ({ ...prev, planMode: on })),
+    onSetLearnMode: (on) => setSettings((prev) => ({ ...prev, learnMode: on })),
   });
   chatRef.current = chat;
 
@@ -153,6 +155,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
     messages[messages.length - 2]?.role === 'user'
       ? lastMessageId
       : undefined;
+  const checkLearnWork = () => void chat.handleSendMessage(t.learnCheckMessage);
 
   const composer = (empty: boolean) => (
     <Composer
@@ -243,6 +246,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
           cwd={settings.cwd}
           autoPilot={settings.autoPilot}
           planMode={settings.planMode === true}
+          learnMode={settings.learnMode === true}
           terminalOpen={terminalOpen}
           browserOpen={browser.visible && !design.active}
           designOpen={browser.visible && design.active}
@@ -252,6 +256,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
           onSelectWorkspace={handleSelectWorkspace}
           onToggleAutoPilot={() => updateSettings({ autoPilot: !settings.autoPilot })}
           onTogglePlanMode={() => updateSettings({ planMode: !settings.planMode })}
+          onToggleLearnMode={() => updateSettings({ learnMode: !settings.learnMode })}
           onToggleTerminal={() => setTerminalOpen((v) => !v)}
           onToggleBrowser={() => {
             // canvas เปิดอยู่ = pane โผล่แล้ว ปุ่มนี้แค่สลับเป็นเบราว์เซอร์
@@ -319,6 +324,12 @@ function AppShell({ stored }: { stored: StoredSessions }) {
                         ? chat.handleApprovePlan
                         : undefined
                     }
+                    // Latest Learn mode answer that left TODO(you) pieces for the user
+                    onCheckLearnWork={
+                      settings.learnMode && !chat.isRunning && message.id === lastMessageId && message.learned && !message.isError && leftLearnTodos(message)
+                        ? checkLearnWork
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -354,7 +365,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
             chat.setInputPrompt(t.designStarterPrompt);
           }}
           agentRunning={chat.isRunning}
-          onSendDesignComments={(prompt) => {
+          onSendToChat={(prompt) => {
             // handleSendMessage ไม่บอกว่าส่งไปจริงไหม จึงเช็กเงื่อนไขเดียวกันก่อน — ไม่มีคีย์ก็ให้ไปตั้งค่า
             if (!settings.apiKeys[settings.provider]?.trim() && requiresApiKey(settings.provider)) {
               setSettingsOpen(true);

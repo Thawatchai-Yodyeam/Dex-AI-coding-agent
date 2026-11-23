@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Folder, TerminalSquare, Eraser, Zap, ShieldCheck, AppWindow, Palette, ListChecks } from 'lucide-react';
+import { Folder, TerminalSquare, Eraser, Zap, ShieldCheck, AppWindow, Palette, ListChecks, GraduationCap } from 'lucide-react';
 import type { Translation } from '../utils/i18n';
 
 interface TopBarProps {
@@ -7,6 +7,7 @@ interface TopBarProps {
   cwd: string;
   autoPilot: boolean;
   planMode: boolean;
+  learnMode: boolean;
   terminalOpen: boolean;
   browserOpen: boolean;
   designOpen: boolean;
@@ -15,6 +16,7 @@ interface TopBarProps {
   onSelectWorkspace: () => void;
   onToggleAutoPilot: () => void;
   onTogglePlanMode: () => void;
+  onToggleLearnMode: () => void;
   onToggleTerminal: () => void;
   onToggleBrowser: () => void;
   onToggleDesign: () => void;
@@ -26,6 +28,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   cwd,
   autoPilot,
   planMode,
+  learnMode,
   terminalOpen,
   browserOpen,
   designOpen,
@@ -34,6 +37,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectWorkspace,
   onToggleAutoPilot,
   onTogglePlanMode,
+  onToggleLearnMode,
   onToggleTerminal,
   onToggleBrowser,
   onToggleDesign,
@@ -80,6 +84,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <ListChecks size={14} aria-hidden="true" />
           <span className="mode-chip-text">{t.modePlan}</span>
+        </button>
+        <button
+          type="button"
+          className={`chip-btn chip-outline mode-chip ${learnMode ? 'is-learn' : ''}`}
+          onClick={onToggleLearnMode}
+          aria-pressed={learnMode}
+          title={learnMode ? t.modeLearnOnTooltip : t.modeLearnOffTooltip}
+        >
+          <GraduationCap size={14} aria-hidden="true" />
+          <span className="mode-chip-text">{t.modeLearn}</span>
         </button>
         {hasMessages && (
           <button

@@ -1,7 +1,7 @@
 import { tauriBridge } from '../tauriBridge';
 import type { ToolImage } from '../agent/types';
 import { TOOL_IMAGES_KEY } from '../agent/types';
-import { browserPane } from './pane';
+import { browserPane, type DeviceEmulation } from './pane';
 import {
   PAGE_HOOK,
   FOCUS_REF,
@@ -42,6 +42,8 @@ export interface BrowserDriver {
   inputScale?(): number;
   /** รัน fn โดยหน้าเว็บไม่ถูกย่อ — ใช้กับ screenshot */
   withoutPageScale?<T>(run: () => Promise<T>): Promise<T>;
+  /** Makes the page lay out at a fixed device size (null = fill the pane again) */
+  setEmulation?(emulation: DeviceEmulation | null): Promise<void>;
 }
 
 export const paneDriver: BrowserDriver = {
@@ -52,6 +54,7 @@ export const paneDriver: BrowserDriver = {
   show: () => browserPane.ensureOpen(),
   inputScale: () => browserPane.inputScale(),
   withoutPageScale: (run) => browserPane.withoutPageScale(run),
+  setEmulation: (emulation) => browserPane.setEmulation(emulation),
 };
 
 const SNAPSHOT_MAX_CHARS = 15_000;
@@ -71,6 +74,8 @@ export interface BrowserResult {
   note?: string;
   error?: string;
   [TOOL_IMAGES_KEY]?: ToolImage[];
+  /** screenshot with save_as: the visible area as a full-resolution PNG (base64) for the caller to write to disk */
+  png?: string;
 }
 
 /** สัดส่วน px ของ screenshot ต่อ CSS px ล่าสุด — click {x, y} รับพิกัดจากรูป แล้วแปลงกลับ */
@@ -239,6 +244,9 @@ export async function runBrowserAction(
             : {}),
         });
       const shot = await (driver.withoutPageScale ? driver.withoutPageScale(capture) : capture());
+      // A file for documents keeps the full resolution and lossless colours, unlike the copy for the model
+      const capturePng = () => driver.cdp('Page.captureScreenshot', { format: 'png' });
+      const png = args.save_as ? await (driver.withoutPageScale ? driver.withoutPageScale(capturePng) : capturePng()) : null;
       screenshotScale = scale;
       const page = await pageInfo(driver);
       const width = Math.round(view.width * scale);
@@ -248,6 +256,7 @@ export async function runBrowserAction(
         title: page.title,
         note: `Screenshot of the visible area, ${width}x${height} px. Click a spot with click {x, y} in these image pixels.`,
         [TOOL_IMAGES_KEY]: [{ mediaType: 'image/jpeg', data: shot.data }],
+        ...(png?.data ? { png: png.data } : {}),
       };
     }
 
@@ -383,4 +392,56 @@ export async function runBrowserAction(
       };
     }
   }
+}
+
+/** Longest full-page capture in CSS px; longer pages are cut here to keep the pixel comparison fast */
+export const MAX_CAPTURE_HEIGHT = 4000;
+/** After load, wait for web fonts and short entrance animations before capturing */
+const CAPTURE_SETTLE_MS = 600;
+
+export interface PageCapture {
+  url: string;
+  title: string;
+  /** PNG as base64 without the `data:` prefix, one image pixel per CSS pixel */
+  data: string;
+  width: number;
+  height: number;
+  /** Full height of the page: more than `height` when the capture was cut at MAX_CAPTURE_HEIGHT */
+  pageHeight: number;
+}
+
+/**
+ * Opens `url` and captures it from the top at the current emulated viewport. The caller emulates the device at
+ * scale 1 and device scale factor 1, so two captures of the same width can be compared pixel by pixel.
+ */
+export async function capturePage(
+  driver: BrowserDriver,
+  url: string,
+  viewport: { width: number; height: number },
+  fullPage: boolean
+): Promise<PageCapture | { error: string }> {
+  const loadError = await driver.navigate(url);
+  if (loadError) {
+    return { error: `Could not load ${url}: ${loadError}${/REFUSED|CONNECTION/i.test(loadError) ? ' — is the server running?' : ''}` };
+  }
+  const page = await waitForLoad(driver);
+  await evaluate(driver, 'window.scrollTo(0, 0); document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true').catch(
+    () => {}
+  );
+  await driver.sleep(CAPTURE_SETTLE_MS);
+  let height = viewport.height;
+  let pageHeight = viewport.height;
+  if (fullPage) {
+    const metrics = await driver.cdp('Page.getLayoutMetrics', {});
+    const content = metrics?.cssContentSize ?? metrics?.contentSize;
+    pageHeight = Math.max(1, Math.ceil(Number(content?.height) || viewport.height));
+    height = Math.min(pageHeight, MAX_CAPTURE_HEIGHT);
+  }
+  const shot = await driver.cdp('Page.captureScreenshot', {
+    format: 'png',
+    captureBeyondViewport: fullPage,
+    clip: { x: 0, y: 0, width: viewport.width, height, scale: 1 },
+  });
+  if (!shot?.data) return { error: `Could not capture ${url}` };
+  return { url: page.url || url, title: page.title, data: shot.data, width: viewport.width, height, pageHeight };
 }

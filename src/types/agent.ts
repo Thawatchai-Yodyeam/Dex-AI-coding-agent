@@ -170,6 +170,8 @@ export interface ToolCallRecord {
   contentOffset?: number;
   /** ตำแหน่งใน ChatMessage.thought ตอนที่ tool นี้เริ่ม — แบ่งความคิดตาม step */
   thoughtOffset?: number;
+  /** An image the card shows the user, such as the result of design compare. `data` is not saved to disk (see stripImageData) */
+  preview?: { mediaType: string; data?: string };
 }
 
 export interface ChatMessage {
@@ -192,6 +194,8 @@ export interface ChatMessage {
   attachedFiles?: string[];
   /** คำตอบนี้เกิดในโหมดวางแผน (agent เสนอแผน ยังไม่ได้แก้อะไร) */
   planned?: boolean;
+  /** This answer was written in Learn mode (the agent teaches and may leave TODO(you) pieces for the user) */
+  learned?: boolean;
   /** เทิร์นนี้ให้โมเดลสรุปบทสนทนาเก่าก่อนตอบ ('running' = กำลังสรุป) */
   compaction?: 'running' | 'done';
   /** API ล้มชั่วคราวและกำลังรอลองใหม่ (มีเฉพาะระหว่างสตรีม) */
@@ -243,6 +247,8 @@ export interface AppSettings {
   autoPilot: boolean;
   /** โหมดวางแผน: agent อ่านและค้นได้ แต่ tool ที่แก้ไฟล์หรือสถานะถูกกันไว้จนกว่าผู้ใช้จะอนุมัติแผน */
   planMode?: boolean;
+  /** Learn mode: the agent explains its changes and leaves small pieces for the user to write, then reviews them */
+  learnMode?: boolean;
   /** search API ของ tool web_search (key อยู่ใน Credential Manager ไม่อยู่ใน settings) — ไม่มี/off = ไม่มี tool นี้ */
   webSearchProvider?: 'off' | 'brave' | 'tavily';
   /** ใช้ search ในตัวของ Claude (server tool, คิดเงินผ่านบัญชี Anthropic) แทน web_search ของ Dex */

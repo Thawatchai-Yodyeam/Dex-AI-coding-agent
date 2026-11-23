@@ -1,8 +1,12 @@
 import { evaluate, type BrowserDriver } from '../browser/actions';
 import { tauriBridge } from '../tauriBridge';
 
-export const DOCX_ACTIONS = ['open', 'read', 'edit', 'save'] as const;
+export const DOCX_ACTIONS = ['open', 'create', 'read', 'edit', 'save'] as const;
 export type DocxAction = (typeof DOCX_ACTIONS)[number];
+
+/** Templates for new documents (see create in plugins/gdocx/js/api.js) */
+export const DOCX_TEMPLATES = ['blank', 'report'] as const;
+export type DocxTemplate = (typeof DOCX_TEMPLATES)[number];
 
 /** สถานะเอกสารที่เปิดอยู่ใน G-docx (ดู plugins/gdocx/js/api.js) */
 export interface DocxInfo {
@@ -74,6 +78,12 @@ async function ensureEditor(driver: BrowserDriver): Promise<void> {
 export async function openDocument(driver: BrowserDriver, base64: string, name: string, path: string): Promise<DocxInfo> {
   await ensureEditor(driver);
   return callApi<DocxInfo>(driver, 'open', base64, name, path);
+}
+
+/** A new, unsaved document from a template. `path` is where save will write it */
+export async function createDocument(driver: BrowserDriver, template: DocxTemplate, name: string, path: string): Promise<DocxInfo> {
+  await ensureEditor(driver);
+  return callApi<DocxInfo>(driver, 'create', template, name, path);
 }
 
 export function readDocument(driver: BrowserDriver, offset?: number, limit?: number): Promise<DocxReadResult> {

@@ -83,6 +83,14 @@ describe('blockedInPlanMode', () => {
     expect(blockedInPlanMode('design', {})).toBe(true);
   });
 
+  it('lets design compare run but not a screenshot saved to a file, or a new document', () => {
+    expect(blockedInPlanMode('design', { action: 'compare' })).toBe(false);
+    expect(blockedInPlanMode('browser', { action: 'screenshot' })).toBe(false);
+    expect(blockedInPlanMode('browser', { action: 'screenshot', save_as: ' ' })).toBe(false);
+    expect(blockedInPlanMode('browser', { action: 'screenshot', save_as: 'docs/a.png' })).toBe(true);
+    expect(blockedInPlanMode('docx', { action: 'create' })).toBe(true);
+  });
+
   it('allows MCP tools only when they declare readOnlyHint', () => {
     const mcp = { isReadOnly: (name: string) => name === 'mcp__fs__read' };
     expect(blockedInPlanMode('mcp__fs__read', {}, mcp)).toBe(false);

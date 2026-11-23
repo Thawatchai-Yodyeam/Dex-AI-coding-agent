@@ -180,6 +180,15 @@ const th = {
   approvePlan: 'อนุมัติแผนและเริ่มทำ',
   planApprovedMessage: 'อนุมัติแผนแล้ว เริ่มทำได้เลย',
   plannedHint: 'คำตอบนี้เกิดในโหมดวางแผน — agent อ่านอย่างเดียว ไม่ได้แก้ไฟล์',
+  modeLearn: 'โหมดสอน',
+  modeLearnOffTooltip: 'โหมดสอน (ปิดอยู่): เปิดเพื่อให้ agent อธิบายทุกอย่างที่แก้ในระดับที่คุณเข้าใจ และเว้นส่วนสำคัญเล็กๆ ไว้ให้คุณลองเขียนเอง แล้วช่วยตรวจ',
+  modeLearnOnTooltip: 'โหมดสอน (เปิดอยู่): agent อธิบายสิ่งที่แก้และเหตุผล เว้นบางส่วนไว้เป็น TODO(you) ให้คุณเขียน แล้วตรวจให้เหมือนพี่เลี้ยง',
+  learnModeOnNote: '🎓 เปิดโหมดสอนแล้ว — agent จะอธิบายสิ่งที่ทำ และเว้นส่วนสำคัญไว้เป็น `TODO(you)` ให้คุณลองเขียนเอง',
+  learnModeOffNote: 'ปิดโหมดสอนแล้ว — agent ทำงานให้ครบเองตามปกติ',
+  learnedHint: 'คำตอบนี้เกิดในโหมดสอน',
+  learnCheckHint: 'Dex เว้นบางส่วนไว้เป็น TODO(you) ให้คุณเขียน — เขียนเสร็จแล้วกดให้ตรวจ หรือพิมพ์ถามได้เลย',
+  learnCheck: 'เขียนเสร็จแล้ว ตรวจให้หน่อย',
+  learnCheckMessage: 'เขียนส่วน TODO(you) เสร็จแล้ว ช่วยตรวจให้หน่อย',
   terminalToggle: 'เปิด/ปิด Terminal',
   clearChat: 'ล้างการสนทนานี้',
   confirmClearChat: 'กดอีกครั้งเพื่อล้าง',
@@ -197,6 +206,7 @@ const th = {
   qpReviewPrompt: 'รีวิวโค้ดในโปรเจกต์นี้ หา bug และจุดที่ควรปรับปรุง',
   qpTestTitle: 'รันเทสต์',
   qpTestPrompt: 'หาวิธีรันเทสต์หรือ build ของโปรเจกต์นี้ แล้วรันและสรุปผล',
+  qpReportTitle: 'เขียนเล่มรายงาน',
 
   // Composer
   inputPlaceholder: 'ตอบกลับ Dex…  (/help ดูคำสั่ง · @ อ้างถึงไฟล์)',
@@ -458,6 +468,15 @@ const th = {
   designCommentSent: 'ส่งแล้ว',
   designCommentSend: (count: number) => `ส่งให้ Dex (${count})`,
   designCommentsIntro: (title: string) => `ช่วยแก้ดีไซน์ "${title}" ตามคอมเมนต์เหล่านี้:`,
+  designBuild: 'สร้างเป็นโค้ดจริง',
+  designBuildHint: 'ให้ Dex เขียนหน้านี้เป็นโค้ดจริงในแอปของ workspace แล้วเปิดแอปเทียบกับดีไซน์ทีละพิกเซลจนหน้าตาใกล้เคียงกัน',
+  designBuildPrompt: (title: string, id: string, page: string, device: string) =>
+    `สร้างดีไซน์ "${title}" (โปรเจกต์ดีไซน์ \`${id}\` หน้า ${page}) ให้เป็นโค้ดจริงในแอปของ workspace นี้ ใช้ framework, component และสไตล์ที่โปรเจกต์ใช้อยู่ ไม่ต้องคัดลอก HTML มาทั้งก้อน ` +
+    `ถ้ายังไม่ชัดว่าหน้านี้ควรอยู่ตรงไหน หรือ workspace ยังไม่มีแอป ให้ถามก่อน ` +
+    `เสร็จแล้วเปิด dev server แล้วใช้ design compare เทียบหน้าแอปกับดีไซน์ที่ขนาดจอ ${device} แก้จุดที่ต่างจนใกล้เคียงกัน แล้วสรุปว่ายังต่างตรงไหนบ้าง`,
+  previewEnlarge: 'คลิกเพื่อขยาย',
+  previewShrink: 'คลิกเพื่อย่อ',
+  toolPreviewAlt: 'ภาพเทียบดีไซน์ (ซ้าย) กับแอป (ขวา) กรอบสีแดงคือจุดที่ต่างกัน',
   dateLocale: 'th-TH',
   chatSaveFailed: (err: string) => `บันทึกแชทลงเครื่องไม่สำเร็จ — ถ้าปิดแอปตอนนี้ข้อความล่าสุดอาจหาย (${err})`,
 };
@@ -639,6 +658,15 @@ const en: Translation = {
   approvePlan: 'Approve plan and start',
   planApprovedMessage: 'Plan approved. Go ahead.',
   plannedHint: 'This answer was written in Plan mode: the agent only read files and changed nothing.',
+  modeLearn: 'Learn',
+  modeLearnOffTooltip: 'Learn mode (off): turn on to have the agent explain everything it changes at your level and leave small, important parts for you to write, then review them',
+  modeLearnOnTooltip: 'Learn mode (on): the agent explains what it changes and why, leaves some parts as TODO(you) for you to write, and reviews them like a mentor',
+  learnModeOnNote: '🎓 Learn mode is on. The agent will explain what it does and leave important parts as `TODO(you)` for you to write.',
+  learnModeOffNote: 'Learn mode is off. The agent does the whole task itself again.',
+  learnedHint: 'This answer was written in Learn mode',
+  learnCheckHint: 'Dex left some parts as TODO(you) for you to write. When you are done, ask for a review, or just type a question.',
+  learnCheck: "I'm done, check my work",
+  learnCheckMessage: "I've written the TODO(you) parts. Please check my work.",
   terminalToggle: 'Toggle terminal',
   clearChat: 'Clear this conversation',
   confirmClearChat: 'Click again to clear',
@@ -655,6 +683,7 @@ const en: Translation = {
   qpReviewPrompt: 'Review the code in this project for bugs and improvements',
   qpTestTitle: 'Run tests',
   qpTestPrompt: 'Find how to run the tests or build for this project, run them, and summarize',
+  qpReportTitle: 'Write a project report',
 
   inputPlaceholder: 'Reply to Dex…  (/help for commands, @ to mention a file)',
   composerLabel: 'Message to Dex',
@@ -908,6 +937,15 @@ const en: Translation = {
   designCommentSent: 'Sent',
   designCommentSend: (count: number) => `Send to Dex (${count})`,
   designCommentsIntro: (title: string) => `Please update the design "${title}" based on these comments:`,
+  designBuild: 'Build in project',
+  designBuildHint: 'Have Dex build this page into the app in your workspace, then compare the app with the design pixel by pixel until they match closely',
+  designBuildPrompt: (title: string, id: string, page: string, device: string) =>
+    `Build the design "${title}" (design project \`${id}\`, page ${page}) into the real app in this workspace. Use the framework, components and styles the project already uses rather than copying the HTML wholesale. ` +
+    `If it is unclear where this page belongs, or the workspace has no app yet, ask first. ` +
+    `When it is built, start the dev server, use design compare to check the app against the design at the ${device} size, fix the differences until they are close, and sum up what still differs.`,
+  previewEnlarge: 'Click to enlarge',
+  previewShrink: 'Click to shrink',
+  toolPreviewAlt: 'The design (left) and the app (right); red boxes mark where they differ',
   dateLocale: 'en-GB',
   chatSaveFailed: (err: string) => `Could not save this chat to disk — recent messages may be lost if you close the app (${err})`,
 };

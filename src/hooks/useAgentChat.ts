@@ -21,6 +21,8 @@ import { PROVIDERS_CATALOG, effectiveEffort, requiresApiKey } from '../types/age
 import { SKILL_ROOTS_HINT, matchSkillCommand, readSkill, skillInvocationBlock } from '../services/agent/skills';
 import { attachMentionedFiles } from '../services/agent/mentions';
 import { planModeNote } from '../services/agent/planMode';
+import { learnModeNote } from '../services/agent/learnMode';
+import { matchReportCommand, reportBrief } from '../services/agent/report';
 import type { SkillInfo } from '../services/tauriBridge';
 import { translations } from '../utils/i18n';
 import { notificationBody, notifyIfAway } from '../utils/notify';
@@ -40,6 +42,8 @@ export interface UseAgentChatProps {
   onAddPermissionRule: (rule: PermissionRule) => void;
   /** เปิด/ปิดโหมดวางแผน (คำสั่ง /plan และปุ่มอนุมัติแผน) */
   onSetPlanMode: (on: boolean) => void;
+  /** Turns Learn mode on or off (the /learn command) */
+  onSetLearnMode: (on: boolean) => void;
 }
 
 /** ตัวเลือกของการส่งหนึ่งครั้ง */
@@ -102,6 +106,8 @@ function helpMessage(settings: AppSettings, instructionsFile: string | undefined
     `  - \`/clear\` — ${isEn ? 'clear this conversation' : 'ล้างการสนทนานี้'}`,
     `  - \`/undo\` — ${isEn ? 'revert files changed in the last turn' : 'ย้อนไฟล์ที่ agent แก้ในเทิร์นล่าสุด'}`,
     `  - \`/plan\` — ${isEn ? 'turn Plan mode on or off (the agent reads and proposes a plan before changing anything)' : 'เปิดหรือปิดโหมดวางแผน (agent อ่านและเสนอแผนก่อน ยังไม่แก้อะไร)'}`,
+    `  - \`/learn\` — ${isEn ? 'turn Learn mode on or off (the agent explains its changes and leaves small parts for you to write)' : 'เปิดหรือปิดโหมดสอน (agent อธิบายสิ่งที่แก้ และเว้นบางส่วนให้คุณเขียนเอง)'}`,
+    `  - \`/report\` — ${isEn ? 'write a project report (.docx) about this workspace, with screenshots; add details after it, e.g. `/report for the CS362 final`' : 'เขียนเล่มรายงานโปรเจกต์ (.docx) จาก workspace นี้ พร้อมภาพหน้าจอ พิมพ์รายละเอียดต่อท้ายได้ เช่น `/report สำหรับวิชา CS362`'}`,
     `  - \`/help\` — ${isEn ? 'show this help' : 'แสดงวิธีใช้'}`,
     `- **Skills:**`,
     ...skillLines,
@@ -120,6 +126,7 @@ export function useAgentChat({
   onClearChat,
   onAddPermissionRule,
   onSetPlanMode,
+  onSetLearnMode,
 }: UseAgentChatProps): UseAgentChatReturn {
   const [inputPrompt, setInputPrompt] = useState('');
   const [attachedImages, setAttachedImages] = useState<ImageAttachment[]>([]);
@@ -299,6 +306,14 @@ export function useAgentChat({
       appendAssistantNote(on ? t.planModeOnNote : t.planModeOffNote);
       return;
     }
+    if (prompt === '/learn') {
+      setInputPrompt('');
+      const on = !settings.learnMode;
+      onSetLearnMode(on);
+      const t = translations[settings.language];
+      appendAssistantNote(on ? t.learnModeOnNote : t.learnModeOffNote);
+      return;
+    }
     if (prompt === '/undo') {
       setInputPrompt('');
       const last = [...messagesRef.current]
@@ -318,7 +333,10 @@ export function useAgentChat({
 
     // `/ชื่อ-skill ข้อความ` → แนบคำสั่งของ skill ไปกับข้อความ (UI แสดงข้อความตามที่ผู้ใช้พิมพ์)
     let skillBlock = '';
-    if (prompt.startsWith('/')) {
+    const reportRequest = matchReportCommand(prompt);
+    if (reportRequest !== null) {
+      skillBlock = reportBrief(settings.language, reportRequest);
+    } else if (prompt.startsWith('/')) {
       const hit = matchSkillCommand(prompt, await agent.listSkills());
       if (hit) {
         try {
@@ -354,6 +372,10 @@ export function useAgentChat({
     const previousTurnPlanned =
       [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.id.startsWith('asst-'))?.planned === true;
     const planNote = planModeNote(planMode, previousTurnPlanned, options.planApproved);
+    const learnMode = settings.learnMode === true;
+    const previousTurnLearned =
+      [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.id.startsWith('asst-'))?.learned === true;
+    const learnNote = learnModeNote(learnMode, previousTurnLearned);
     setMessages((prev) => [
       ...prev,
       { id: userMsgId, role: 'user', content: prompt, timestamp: now, ...(images.length ? { images } : {}) },
@@ -365,6 +387,7 @@ export function useAgentChat({
         toolCalls: [],
         timestamp: now,
         ...(planMode ? { planned: true } : {}),
+        ...(learnMode ? { learned: true } : {}),
       },
     ]);
 
@@ -413,7 +436,7 @@ export function useAgentChat({
     }
 
     const notes = pendingAgentNotesRef.current.splice(0);
-    const agentPrompt = [...notes, planNote, skillBlock, mentioned?.block, prompt].filter(Boolean).join('\n\n');
+    const agentPrompt = [...notes, planNote, learnNote, skillBlock, mentioned?.block, prompt].filter(Boolean).join('\n\n');
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;

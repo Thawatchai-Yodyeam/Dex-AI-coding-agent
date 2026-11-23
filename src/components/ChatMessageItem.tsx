@@ -30,6 +30,7 @@ import {
   Play,
   Bot,
   Brain,
+  GraduationCap,
 } from 'lucide-react';
 import { designCanvas } from '../services/design/canvas';
 import type { ApprovalDecision, ChatMessage, ToolCallRecord } from '../types/agent';
@@ -53,6 +54,8 @@ interface ChatMessageItemProps {
   onEditUser?: (messageId: string, text: string) => void;
   /** มีเฉพาะแผนล่าสุดที่ยังรออนุมัติ (ยังอยู่ในโหมดวางแผน และไม่ได้รันอยู่) */
   onApprovePlan?: () => void;
+  /** Only on the latest Learn mode answer that left TODO(you) pieces, while Learn mode is on */
+  onCheckLearnWork?: () => void;
 }
 
 /** ข้อความผู้ใช้ที่กำลังแก้ — Enter ส่ง, Shift+Enter ขึ้นบรรทัด, Esc ยกเลิก */
@@ -230,6 +233,7 @@ const ToolCard: React.FC<{
   onReject?: () => void;
 }> = ({ tool, t, live = false, onApprove, onReject }) => {
   const [expanded, setExpanded] = useState(false);
+  const [previewLarge, setPreviewLarge] = useState(false);
   const isMcp = tool.name.startsWith('mcp__');
   const Icon = TOOL_ICONS[tool.name] ?? (isMcp ? Plug : FileText);
   // mcp__<server>__<tool> → "server · tool"
@@ -318,6 +322,18 @@ const ToolCard: React.FC<{
             {t.designOpenOnCanvas}
           </button>
         </div>
+      )}
+
+      {tool.preview?.data && (
+        <button
+          type="button"
+          className={`tool-preview ${previewLarge ? 'is-large' : ''}`}
+          onClick={() => setPreviewLarge((v) => !v)}
+          aria-pressed={previewLarge}
+          title={previewLarge ? t.previewShrink : t.previewEnlarge}
+        >
+          <img src={`data:${tool.preview.mediaType};base64,${tool.preview.data}`} alt={t.toolPreviewAlt} />
+        </button>
       )}
 
       {todos.length > 0 && (
@@ -506,6 +522,7 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
   onRegenerate,
   onEditUser,
   onApprovePlan,
+  onCheckLearnWork,
 }) => {
   const [copied, copy] = useCopy();
   const [editing, setEditing] = useState(false);
@@ -653,6 +670,16 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
         </div>
       )}
 
+      {!isStreaming && onCheckLearnWork && (
+        <div className="plan-approve">
+          <span className="plan-approve-hint">{t.learnCheckHint}</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={onCheckLearnWork}>
+            <GraduationCap size={14} aria-hidden="true" />
+            {t.learnCheck}
+          </button>
+        </div>
+      )}
+
       {!isStreaming && (message.content || checkpoint || onRegenerate) && (
         <div className="msg-footer">
           {message.content && (
@@ -696,6 +723,12 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
             <span className="checkpoint-chip" title={t.plannedHint}>
               <ListChecks size={13} aria-hidden="true" />
               {t.modePlan}
+            </span>
+          )}
+          {message.learned && (
+            <span className="checkpoint-chip" title={t.learnedHint}>
+              <GraduationCap size={13} aria-hidden="true" />
+              {t.modeLearn}
             </span>
           )}
           {message.compaction === 'done' && (

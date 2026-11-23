@@ -102,6 +102,26 @@ describe('sessionStore', () => {
     expect(JSON.parse(json).messages[0].images).toEqual([{ id: 'i', name: 'x.png', mediaType: 'image/png' }]);
   });
 
+  it('drops the images that tool cards show, such as design compare results', async () => {
+    const s = session('a', 1);
+    s.messages.push({
+      id: 'a-r',
+      role: 'assistant',
+      content: '',
+      timestamp: 2,
+      toolCalls: [
+        { id: 't1', name: 'design', args: { action: 'compare' }, status: 'completed', preview: { mediaType: 'image/jpeg', data: 'SlBH' } },
+        { id: 't2', name: 'read_file', args: {}, status: 'completed', output: 'x' },
+      ],
+    });
+    await sessionStore().save(s);
+    const saved = JSON.parse(bridge.saveChatSession.mock.calls[0][1]);
+    expect(saved.messages[1].toolCalls[0].preview).toEqual({ mediaType: 'image/jpeg' });
+    expect(saved.messages[1].toolCalls[1]).toEqual(s.messages[1].toolCalls![1]);
+    // The chat in memory keeps its picture
+    expect(s.messages[1].toolCalls![0].preview?.data).toBe('SlBH');
+  });
+
   it('uses localStorage outside the desktop app', async () => {
     env.tauri = false;
     const store = sessionStore();

@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import type { ChatSession } from '../types/agent';
+import type { ChatMessage, ChatSession } from '../types/agent';
 import { tauriBridge } from './tauriBridge';
 
 /** ที่เก็บแบบเดิม (ทุกแชทใน key เดียว) — ใช้ตอนรันในเบราว์เซอร์ และเป็นต้นทางตอนย้ายแชทเก่าไปเป็นไฟล์ */
@@ -47,12 +47,22 @@ function readLegacy(): ChatSession[] {
  * (agent ยังเห็นรูปจากประวัติ native ที่บันทึกแยก)
  */
 export function stripImageData(session: ChatSession): ChatSession {
-  if (!session.messages.some((m) => m.images?.some((i) => i.data))) return session;
+  const hasPreview = (m: ChatMessage) => m.toolCalls?.some((c) => c.preview?.data);
+  if (!session.messages.some((m) => m.images?.some((i) => i.data) || hasPreview(m))) return session;
   return {
     ...session,
-    messages: session.messages.map((m) =>
-      m.images ? { ...m, images: m.images.map(({ data: _data, ...rest }) => rest) } : m
-    ),
+    messages: session.messages.map((m) => {
+      let out = m;
+      if (m.images) out = { ...out, images: m.images.map(({ data: _data, ...rest }) => rest) };
+      // Tool card images, such as design compare results, are shown only until the app closes
+      if (hasPreview(m)) {
+        out = {
+          ...out,
+          toolCalls: m.toolCalls!.map((c) => (c.preview?.data ? { ...c, preview: { mediaType: c.preview.mediaType } } : c)),
+        };
+      }
+      return out;
+    }),
   };
 }
 

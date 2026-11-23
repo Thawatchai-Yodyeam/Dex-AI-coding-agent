@@ -37,7 +37,10 @@ Works with many providers (Claude · GPT · Gemini · DeepSeek · Qwen · Ollama
 | 🌐 **Reads web pages** | The `web_fetch` tool reads docs, changelogs and issues (HTML is converted to text and split into pages). It asks before each new domain. |
 | 🧭 **In-app browser** | A pane on the right (🗔 button, top right) lets the agent open your dev server and test it: read the page outline, click, type, press keys, check the console and errors, and take screenshots for models that can see images. You can use the URL bar yourself too. |
 | 🎨 **Dex Design** | Ask for a website, app screen or prototype in chat and see it on a canvas beside the conversation. Switch between desktop, tablet and mobile, click part of the page to comment on it, compare options side by side, go back to old versions and export as HTML. The agent can open the page to check its own work. |
-| 📄 **Word documents** | The `docx` tool reads and edits `.docx` files through the built-in G-docx editor, keeping the formatting it does not touch. |
+| 🧩 **Design → real code** | Press **Build in project** on a design and Dex builds it into your app with your own framework, then compares the app with the design pixel by pixel at the same screen size and fixes what differs. You see the comparison in the chat. |
+| 📄 **Word documents** | The `docx` tool reads, edits and creates `.docx` files through the built-in G-docx editor, keeping the formatting it does not touch, and can add pictures, numbered captions, page breaks and tables of contents. |
+| 📚 **Project reports** | Type `/report` and Dex writes a report about your project as a Word file: a Thai academic template (TH Sarabun New, five chapters, table of contents, list of figures) with screenshots of your app and only facts the code and tests support. |
+| 🎓 **Learn mode** | Press **Learn** (top right) or type `/learn`, and the agent explains every change at your level and leaves small, important parts as `TODO(you)` for you to write, then reviews them like a mentor. |
 | 🧠 **Memory across chats** | The agent notes your preferences and lasting project facts with its `memory` tool, and every new chat starts with them. See and edit them in ⚙️ Settings → Memory. |
 | 📋 **Project instructions** | Put a `DEX.md` or `AGENTS.md` in the project root and the agent follows it every turn. |
 | 🖼️ **Image attachments** | Paste with `Ctrl+V`, drag a file in, or use the attach button. Large images are resized automatically. |
@@ -95,6 +98,8 @@ DASHSCOPE_API_KEY=...       # Qwen (or QWEN_API_KEY)
 | `/help` | Shows the model, thinking level, workspace, project instructions file and available skills |
 | `/undo` | Reverts the files the agent changed in the latest turn |
 | `/plan` | Turns Plan mode on or off |
+| `/learn` | Turns Learn mode on or off |
+| `/report details` | Writes a project report (.docx) about this workspace; anything after `/report` is passed on, e.g. `/report for the CS362 final, two authors` |
 | `/clear` | Clears this conversation |
 | `/skill-name message` | Uses that skill for this request right away |
 | `@path` | Attaches a workspace file's contents to your message (type `@` and pick from the list; secret files and files under a deny rule are not attached) |
@@ -194,11 +199,20 @@ When a question means reading many files, such as mapping how a feature works ac
 
 Turn it on with the **Plan** button at the top right or by typing `/plan`. The setting is remembered until you turn it off.
 
-- The agent can read files, search, fetch web pages, look at pages in the browser pane and run read-only shell commands such as `git status`. Everything that would change something is refused before it runs and the agent is told why: writing or editing files, shell commands that are not read-only (even with an allow rule), background commands, clicking or typing in the browser, saving Word documents, writing designs, and MCP tools that do not declare `readOnlyHint`.
+- The agent can read files, search, fetch web pages, look at pages in the browser pane and run read-only shell commands such as `git status`. Everything that would change something is refused before it runs and the agent is told why: writing or editing files, shell commands that are not read-only (even with an allow rule), background commands, clicking or typing in the browser, saving screenshots to files, creating or saving Word documents, writing designs, and MCP tools that do not declare `readOnlyHint`.
 - Each turn reminds the agent to reply with a plan: what it will change and where, in what order, how it will check the result, and what it is unsure about.
 - Under the latest plan, press **Approve plan and start**. This turns Plan mode off and tells the agent to carry out the plan. To change the plan instead, just type what you want; the agent stays in Plan mode.
 - Turning Plan mode on in the middle of a turn takes effect from the next tool the agent calls. Answers written in Plan mode are marked **Plan**.
 - Plan mode works together with Auto-Pilot and Supervised: tools that it lets through still follow your permission rules and approvals.
+
+### Learn mode
+
+Turn it on with the **Learn** button at the top right or by typing `/learn`. It is for learning while the agent works, rather than only getting the result.
+
+- Before changing code, the agent says what it will do and why. Afterwards it explains the key idea of each change, with one alternative and its trade-off.
+- It does the routine parts itself (setup, boilerplate, wiring) and leaves one to three small, meaningful pieces for you, each marked in the code with a `TODO(you):` comment that says what to write and gives a hint. It never leaves security-sensitive or destructive parts to you.
+- Under an answer that left `TODO(you)` pieces, press **I'm done, check my work**. The agent reads your code, runs it or the tests when practical, explains what is right and what is not, gives hints rather than full answers, and ends with one short question to check you understood.
+- Like Plan mode, it is a note sent with each message, so turning it on or off keeps Claude's prompt cache. Answers written in it are marked **Learn**. It works together with Plan mode.
 
 ### Undoing file edits
 
@@ -222,6 +236,31 @@ Type something like "design a landing page for a coffee shop" in chat, or press 
 - The download button copies the design files to a folder you choose, without overwriting anything.
 - **Comment on the page:** press the comment button on the toolbar, click part of the page, type what should change, then press **Send to Dex**. The agent knows which element you mean, and the pin disappears once it is done. Comments are kept in the project's `comments.json`.
 - **Compare options:** ask for something like "give me 3 directions" and the agent creates each as its own page. Switch between them with the tabs, or press **Compare** to see them together.
+- **Build in project:** press **Build in project** on the toolbar and Dex builds the open page into the app in your workspace, using its framework, components and styles rather than pasting the HTML. It asks first if it is unclear where the page belongs.
+- **Visual check:** the agent then runs its dev server and calls `design compare`, which captures the design and your app at the same device size (desktop 1440, tablet 820 or mobile 390 px wide, the whole page up to 4,000 px), compares them pixel by pixel, and returns the share that differs and up to 8 numbered regions in page coordinates. It fixes the regions and compares again until none is left. The comparison image (design on the left, app on the right, differences in red) is shown on the tool card; it is kept only until you close the app.
+- The app's URL follows the same rules as the browser pane: your dev server on localhost opens without asking in Auto-Pilot, other sites ask first.
+
+### Project reports
+
+Type `/report`, or press **Write a project report** on the start screen. Add details after the command, such as the course or the authors.
+
+1. The agent reads the project and runs its tests when practical.
+2. If the project has a UI, it starts it and saves screenshots of the main screens with `browser screenshot {save_as}` (full-resolution PNG files, for example in `docs/report/images/`). Diagrams can be drawn with Dex Design and saved the same way.
+3. It creates the document with `docx create {template: "report"}` and writes it chapter by chapter in the G-docx editor, so you can watch it in the pane.
+4. It saves the file (by default in `docs/report/`) and tells you which placeholders, such as `[ชื่อผู้จัดทำ]`, you still need to fill in.
+
+The **report** template is a Thai academic report: A4, TH Sarabun New 16 pt, margins of 1.5" at the top and left and 1" at the bottom and right, and page numbers at the top right from page 2. Chapter headings (heading 1) start a new page. It adds the styles **Body Text** (first-line indent and Thai justification), **caption** and **Code**. In Thai the report follows the usual five chapters (บทนำ, ทฤษฎีและเทคโนโลยีที่เกี่ยวข้อง, การออกแบบ, ผลการพัฒนาและการทดสอบ, สรุปผล); in English it uses the matching English chapters.
+
+The agent is told to write only what the code, the tests and the screenshots support, and never to invent results or references. Read the report before you hand it in.
+
+New `docx` operations, also usable on any document:
+
+| Operation | What it does |
+|---|---|
+| `insert_image {image, width_cm}` | A centred picture from a PNG, JPEG or GIF file in the workspace, fitted to the page (read under your usual read rules) |
+| `insert_caption {label, text}` | A caption such as **ภาพที่ 1** text, numbered with a Word SEQ field |
+| `insert_page_break` | A page break |
+| `insert_toc {label, title}` | A table of contents from headings 1–3, or with `label` a list of figures or tables; it is refreshed after every edit |
 
 ### Attaching images
 
@@ -288,6 +327,8 @@ src/
       history.ts            converts/trims history + clears old tool results to fit the context budget
       compaction.ts         summarises old turns with the model when history is nearly full
       planMode.ts           which tools Plan mode lets through + the notes sent to the agent
+      learnMode.ts          Learn mode notes + finds answers that left TODO(you) pieces
+      report.ts             /report: the brief that tells the agent how to write a project report
       subagent.ts           read-only subagent: its tools, system prompt and run loop
       webSearch.ts          web_search tool, which search the chat uses, Claude's built-in search tool
       memory.ts             memory tool: edits one line at a time + the memory section of the system prompt
@@ -307,6 +348,8 @@ src/
       comments.ts           stores comments + checks data from the page + builds the message sent to chat
       commentScripts.ts     comment mode scripts that run in the design page (highlight, clicks, pins)
       guidelines.ts         design guidelines given to the model when a project is created or opened
+      compare.ts            design compare: captures the design and the app at one device size, draws the comparison image
+      visualDiff.ts         pixel comparison and grouping of differences into regions (pure, tested)
     mcp/
       config.ts             reads Claude Desktop style config
       client.ts             JSON-RPC client + stdio / Streamable HTTP transports

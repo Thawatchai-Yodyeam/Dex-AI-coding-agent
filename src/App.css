@@ -863,7 +863,8 @@ pre,
 }
 
 .mode-chip.is-auto,
-.mode-chip.is-plan {
+.mode-chip.is-plan,
+.mode-chip.is-learn {
   color: var(--accent);
   border-color: var(--accent-border);
   background: var(--accent-soft);
@@ -3119,6 +3120,33 @@ pre,
 
 .tool-design-action {
   padding: 0 12px 10px;
+}
+
+/* Image a tool returns for the user, such as the design compare result: a thumbnail that expands on click */
+.tool-preview {
+  display: block;
+  margin: 0 12px 10px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.tool-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.tool-preview.is-large {
+  cursor: zoom-out;
+}
+
+.tool-preview.is-large img {
+  max-height: none;
 }
 
 /* ============================================================

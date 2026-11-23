@@ -18,6 +18,7 @@ const bridge = vi.hoisted(() => ({
   readBackgroundOutput: vi.fn(async () => ({ output: 'listening on 5173', dropped_bytes: 0, running: true, exit_code: null })),
   killCommand: vi.fn(async () => true),
   webFetch: vi.fn(),
+  writeBinaryFile: vi.fn(async () => ({ message: 'saved', backup: null as string | null })),
 }));
 vi.mock('../tauriBridge', () => ({ tauriBridge: bridge }));
 
@@ -665,5 +666,33 @@ describe('browser tool', () => {
 
   it('rejects unknown actions', async () => {
     expect(await setup().run({ action: 'hover' })).toMatchObject({ error: expect.stringContaining('Unknown browser action') });
+  });
+
+  it('saves a screenshot as a PNG file in the workspace', async () => {
+    bridge.snapshotFile.mockResolvedValueOnce(null);
+    const { approvals, driver, run } = setup();
+    const res = await run({ action: 'screenshot', save_as: 'docs/report/images/home.png' });
+    expect(driver.cdp).toHaveBeenCalledWith('Page.captureScreenshot', { format: 'png' });
+    expect(bridge.writeBinaryFile).toHaveBeenCalledWith('D:\\proj/docs/report/images/home.png', 'SHOT', 'D:\\proj', false, false);
+    expect(approvals).toEqual([]);
+    expect(res.png).toBeUndefined();
+    expect(res.note).toMatch(/Saved as docs\/report\/images\/home\.png/);
+    expect(res[TOOL_IMAGES_KEY]).toEqual([{ mediaType: 'image/jpeg', data: 'SHOT' }]);
+  });
+
+  it('saves screenshots under the edit rules, also for models that cannot see images', async () => {
+    const supervised = setup('reject');
+    expect(await supervised.run({ action: 'screenshot', save_as: 'a.png' }, { ...base, autoPilot: false })).toMatchObject({
+      error: expect.stringMatching(/rejected/),
+    });
+    expect(supervised.approvals[0].suggestedRule).toEqual({ tool: 'edit', pattern: 'a.png' });
+    const deny = { id: 'd', action: 'deny' as const, tool: 'edit' as const, pattern: 'docs/*' };
+    expect(await setup('once', [deny]).run({ action: 'screenshot', save_as: 'docs/a.png' })).toMatchObject({ error: expect.stringMatching(/Blocked/) });
+    expect(await setup().run({ action: 'screenshot', save_as: 'a.jpg' })).toMatchObject({ error: expect.stringMatching(/\.png/) });
+    expect(bridge.writeBinaryFile).not.toHaveBeenCalled();
+
+    const blind = await setup().run({ action: 'screenshot', save_as: 'b.png' }, { ...base, provider: 'deepseek' });
+    expect(bridge.writeBinaryFile).toHaveBeenCalledTimes(1);
+    expect(blind[TOOL_IMAGES_KEY]).toBeUndefined();
   });
 });

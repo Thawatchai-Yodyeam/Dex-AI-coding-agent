@@ -19,13 +19,26 @@ const bridge = vi.hoisted(() => ({
   restoreFile: vi.fn(async () => 'restored'),
   editFile: vi.fn(async () => ({ success: true, message: 'edited', occurrences: 1 })),
   snapshotFile: vi.fn(async (): Promise<string | null> => null),
+  designPreviewUrl: vi.fn(async () => 'http://127.0.0.1:5000/tok/index.html'),
 }));
 vi.mock('../tauriBridge', () => ({ tauriBridge: bridge }));
 const canvas = vi.hoisted(() => ({
   open: vi.fn(async (): Promise<string | null> => null),
   reloadComments: vi.fn(async () => {}),
+  exit: vi.fn(),
 }));
 vi.mock('../design/canvas', () => ({ designCanvas: canvas }));
+const compare = vi.hoisted(() => ({
+  compareDesignWithApp: vi.fn(async (): Promise<Record<string, any>> => ({
+    device: 'desktop',
+    viewport: { width: 1440, height: 900 },
+    design: { url: 'd', title: 'Design', data: 'png', width: 1440, height: 2000, pageHeight: 2000 },
+    app: { url: 'http://localhost:5173/', title: 'Cafe', data: 'png', width: 1440, height: 2100, pageHeight: 2100 },
+    diff: { width: 1440, height: 2000, mismatched: 1000, ratio: 0.125, regions: [{ x: 0, y: 480, width: 1440, height: 96, mismatch: 0.5 }] },
+    image: 'JPEG',
+  })),
+}));
+vi.mock('../design/compare', () => compare);
 
 import { TOOL_DEFINITIONS, executeTool } from './tools';
 import { deviceFrame, deviceMetrics } from '../design/canvas';
@@ -275,6 +288,81 @@ describe('design tool', () => {
     expect(canvas.open).toHaveBeenCalledWith('cafe');
     expect(res.version).toBe(5);
     expect(records.at(-1)?.output).toBe('v2 → v5');
+  });
+});
+
+describe('design compare', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('compares the design page with the app at the chosen device size', async () => {
+    const { run, records, approvals } = setup();
+    const res = await run({ action: 'compare', project: 'cafe', url: 'http://localhost:5173', device: 'mobile', full_page: false });
+    expect(approvals).toHaveLength(0);
+    expect(bridge.designPreviewUrl).toHaveBeenCalledWith('D:\\proj', 'cafe', undefined, 'index.html');
+    expect(canvas.exit).toHaveBeenCalled();
+    expect(compare.compareDesignWithApp).toHaveBeenCalledWith(
+      { designUrl: 'http://127.0.0.1:5000/tok/index.html', appUrl: 'http://localhost:5173/', device: 'mobile', fullPage: false },
+      expect.anything()
+    );
+    expect(res.mismatch).toBe('12.5%');
+    expect(res.regions).toEqual([{ n: 1, x: 0, y: 480, width: 1440, height: 96, differs: '50.0%' }]);
+    expect(res.note).toMatch(/differ in height \(design 2000 px, app 2100 px\)/);
+    // Gemini can see images, so the comparison goes to the model and to the card
+    expect(res.images__).toEqual([{ mediaType: 'image/jpeg', data: 'JPEG' }]);
+    const last = records.at(-1)!;
+    expect(last.status).toBe('completed');
+    expect(last.preview).toEqual({ mediaType: 'image/jpeg', data: 'JPEG' });
+  });
+
+  it('asks before opening a page that is not on this computer', async () => {
+    const { run, approvals } = setup('reject');
+    const res = await run({ action: 'compare', project: 'cafe', url: 'https://example.com/' });
+    expect(approvals).toHaveLength(1);
+    expect(res.error).toMatch(/rejected/);
+    expect(compare.compareDesignWithApp).not.toHaveBeenCalled();
+  });
+
+  it('checks its arguments before opening anything', async () => {
+    const { run } = setup();
+    expect((await run({ action: 'compare', url: 'http://localhost:3000' })).error).toMatch(/needs project/);
+    expect((await run({ action: 'compare', project: 'cafe', url: 'file:///C:/x.html' })).error).toMatch(/needs url/);
+    expect((await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000', page: 'css/site.css' })).error).toMatch(/HTML file/);
+    expect((await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000', device: 'watch' })).error).toMatch(/device/);
+    expect(compare.compareDesignWithApp).not.toHaveBeenCalled();
+  });
+
+  it('passes a capture error back to the model', async () => {
+    compare.compareDesignWithApp.mockResolvedValueOnce({ error: 'Could not load http://localhost:3000/: net::ERR_CONNECTION_REFUSED — is the server running?' });
+    const { run, records } = setup();
+    const res = await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000' });
+    expect(res.error).toMatch(/is the server running/);
+    expect(records.at(-1)?.status).toBe('failed');
+  });
+
+  it('calls it a close match only when no region differs', async () => {
+    const { run } = setup();
+    const res = await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000' });
+    expect(res.note).toMatch(/Fix the regions/);
+    compare.compareDesignWithApp.mockResolvedValueOnce({
+      device: 'desktop',
+      viewport: { width: 1440, height: 900 },
+      design: { url: 'd', title: 'Design', data: 'png', width: 1440, height: 900, pageHeight: 900 },
+      app: { url: 'http://localhost:3000/', title: 'Cafe', data: 'png', width: 1440, height: 900, pageHeight: 900 },
+      diff: { width: 1440, height: 900, mismatched: 40, ratio: 0.0001, regions: [] },
+      image: 'JPEG',
+    });
+    const close = await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000' });
+    expect(close.note).toMatch(/matches the design closely/);
+    expect(close.note).not.toMatch(/differ in height/);
+  });
+
+  it('sends only numbers to a model that cannot see images', async () => {
+    const { run } = setup();
+    const res = await run({ action: 'compare', project: 'cafe', url: 'http://localhost:3000' }, { ...base, provider: 'deepseek' });
+    expect(res.images__).toBeUndefined();
+    expect(res.note).toMatch(/cannot view images/);
   });
 });
 

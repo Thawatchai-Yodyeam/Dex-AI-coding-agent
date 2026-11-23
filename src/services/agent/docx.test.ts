@@ -185,4 +185,56 @@ describe('docx tool', () => {
     const { driver } = fakeEditor();
     expect((await setup(driver).run({ action: 'print' })).error).toMatch(/Unknown docx action/);
   });
+
+  it('creates a report from the template, to be saved at the path given', async () => {
+    const { driver, scripts } = fakeEditor({ url: null });
+    const { approvals, run } = setup(driver);
+    const res = await run({ action: 'create', path: 'docs/report.docx', template: 'report' });
+    expect(driver.navigate).toHaveBeenCalledWith(EDITOR_URL);
+    expect(scripts).toContain('GDocxApi.create("report","report.docx","D:\\\\proj/docs/report.docx")');
+    expect(approvals).toHaveLength(0);
+    expect(res.note).toMatch(/Thai report template/);
+    expect(bridge.writeBinaryFile).not.toHaveBeenCalled();
+  });
+
+  it('checks create arguments, deny rules and unsaved work', async () => {
+    const { driver } = fakeEditor();
+    expect((await setup(driver).run({ action: 'create' })).error).toMatch(/needs path/);
+    expect((await setup(driver).run({ action: 'create', path: 'a.txt' })).error).toMatch(/needs path/);
+    expect((await setup(driver).run({ action: 'create', path: 'a.docx', template: 'thesis' })).error).toMatch(/template/);
+    const deny: PermissionRule = { id: 'd', action: 'deny', tool: 'edit', pattern: 'docs/*' };
+    expect((await setup(driver, 'once', [deny]).run({ action: 'create', path: 'docs/a.docx' })).error).toMatch(/Blocked/);
+    const busy = fakeEditor({ info: { modified: true } });
+    expect((await setup(busy.driver).run({ action: 'create', path: 'b.docx' })).error).toMatch(/unsaved changes/);
+    await setup(busy.driver).run({ action: 'create', path: 'b.docx', discard: true });
+    expect(busy.scripts.some((s) => s.startsWith('GDocxApi.create("blank"'))).toBe(true);
+  });
+
+  it('reads pictures for insert_image from the workspace and sends their bytes to the editor', async () => {
+    bridge.readBinaryFile.mockResolvedValueOnce('iVBORw0KGgo=');
+    const { driver, scripts } = fakeEditor();
+    const { run } = setup(driver);
+    const ops = [
+      { op: 'insert_image', image: 'docs/report/images/home.png', width_cm: 12 },
+      { op: 'insert_caption', label: 'ภาพที่', text: 'หน้าแรก' },
+    ];
+    await run({ action: 'edit', ops });
+    expect(bridge.readBinaryFile).toHaveBeenCalledWith('D:\\proj/docs/report/images/home.png', 'D:\\proj', false);
+    const sent = scripts.find((s) => s.startsWith('GDocxApi.edit'))!;
+    const sentOps = JSON.parse(sent.slice('GDocxApi.edit('.length, -1));
+    expect(sentOps[0]).toEqual({ op: 'insert_image', width_cm: 12, data: 'iVBORw0KGgo=', media_type: 'image/png' });
+    expect(sentOps[1]).toEqual(ops[1]);
+    // The tool call keeps the path for the chat, not the image data
+    expect(JSON.stringify(ops)).not.toContain('iVBOR');
+  });
+
+  it('refuses pictures it cannot insert before touching the document', async () => {
+    const { driver, scripts } = fakeEditor();
+    const run = setup(driver).run;
+    expect((await run({ action: 'edit', ops: [{ op: 'insert_image' }] })).error).toMatch(/needs image/);
+    expect((await run({ action: 'edit', ops: [{ op: 'insert_image', image: 'logo.svg' }] })).error).toMatch(/not a PNG, JPEG or GIF/);
+    const deny: PermissionRule = { id: 'd', action: 'deny', tool: 'read', pattern: 'private/*' };
+    expect((await setup(driver, 'once', [deny]).run({ action: 'edit', ops: [{ op: 'insert_image', image: 'private/a.png' }] })).error).toMatch(/Blocked/);
+    expect(scripts.some((s) => s.startsWith('GDocxApi.edit'))).toBe(false);
+  });
 });
