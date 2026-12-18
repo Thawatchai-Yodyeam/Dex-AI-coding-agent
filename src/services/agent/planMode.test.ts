@@ -19,6 +19,7 @@ import {
   PLAN_MODE_BLOCKED,
   PLAN_MODE_NOTE,
   PLAN_MODE_OFF_NOTE,
+  READ_ONLY_BLOCKED,
   blockedInPlanMode,
   planModeNote,
 } from './planMode';
@@ -174,5 +175,17 @@ describe('executeTool in Plan mode', () => {
   it('works normally once Plan mode is off', async () => {
     const res = await executeTool('write_file', { path: 'a.ts', content: 'x' }, { ...settings, planMode: false }, callbacks());
     expect(res).toEqual({ message: 'saved' });
+  });
+
+  it('uses the neutral read-only message when readOnly is set without Plan mode', async () => {
+    const off = { ...settings, planMode: false };
+    const writeRes = await executeTool('write_file', { path: 'a.ts', content: 'x' }, off, callbacks(), undefined, { readOnly: true });
+    expect(writeRes).toEqual({ error: READ_ONLY_BLOCKED });
+    expect(bridge.writeFile).not.toHaveBeenCalled();
+
+    bridge.checkSecurity.mockResolvedValueOnce({ safe: true, high_risk: false, is_read_only: false, has_chaining: false });
+    const shellRes = await executeTool('run_shell_command', { command: 'npm install' }, off, callbacks(), undefined, { readOnly: true });
+    expect(shellRes).toEqual({ error: READ_ONLY_BLOCKED });
+    expect(bridge.executeCommand).not.toHaveBeenCalled();
   });
 });

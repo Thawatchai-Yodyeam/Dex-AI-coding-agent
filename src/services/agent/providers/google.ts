@@ -90,11 +90,11 @@ export async function runGoogleTurn(ctx: TurnContext, input: UserInput): Promise
   // วนจนโมเดลตอบจบเอง — ผู้ใช้หยุดได้ด้วยปุ่ม Stop (abort signal) และถูกถามทุก STEPS_PER_CONFIRM step
   for (let step = 0; ; step++) {
     throwIfAborted(signal);
-    if (ctx.shouldContinue && !(await ctx.shouldContinue(step))) {
-      const note = stepLimitNote(settings.language, step);
+    if (ctx.shouldContinue && !(await ctx.shouldContinue(step, usage))) {
+      const note = ctx.stopNote?.() ?? stepLimitNote(settings.language, step);
       // ปิดเทิร์นด้วยข้อความ model — Gemini ไม่รับ user ติดกันในเทิร์นถัดไป
       history.push({ role: 'model', parts: [{ text: note }] });
-      return { text: appendStepText(fullText, note, false), usage };
+      return { text: appendStepText(fullText, note, false), usage, stopped: true };
     }
     // tool loop ยาว ๆ ทำให้ประวัติโตเกิน context ได้ภายในเทิร์นเดียว
     trimToolResults(history, 'google');
@@ -165,6 +165,7 @@ export async function runGoogleTurn(ctx: TurnContext, input: UserInput): Promise
       { signal, onRetry: callbacks.onRetry }
     );
     addUsage(usage, stepUsage);
+    ctx.onUsage?.(stepUsage);
 
     if (modelParts.length > 0) history.push({ role: 'model', parts: modelParts });
     if (calls.length === 0) return { text: fullText, usage };

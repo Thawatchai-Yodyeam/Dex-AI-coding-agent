@@ -870,6 +870,16 @@ pre,
   background: var(--accent-soft);
 }
 
+/* /defense rehearsal running in this chat: the chip ends it */
+.mode-chip.is-defense {
+  color: var(--warning);
+  border-color: currentColor;
+}
+.mode-chip.is-defense:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
 /* ช่องแก้ memory ในหน้าตั้งค่า */
 .memory-input {
   width: 100%;
@@ -1856,6 +1866,73 @@ pre,
   color: var(--text-muted);
 }
 
+/* Estimated costs (baht) */
+.token-chip-cost {
+  font-family: var(--font-mono);
+}
+
+.token-costs {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.token-costs dd.is-over-budget {
+  color: var(--danger);
+}
+
+.msg-cost {
+  font-family: var(--font-mono);
+}
+
+.msg-cost.is-unknown {
+  font-family: inherit;
+  font-style: italic;
+}
+
+.price-table-wrap {
+  overflow-x: auto;
+  margin: 6px 0 10px;
+}
+
+.price-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.price-table th,
+.price-table td {
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--border);
+}
+
+.price-table thead th {
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.price-table tbody th {
+  font-weight: 400;
+  min-width: 140px;
+}
+
+.price-input {
+  width: 78px;
+  min-width: 0;
+  padding: 4px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.price-incomplete {
+  display: block;
+  font-size: 11px;
+  color: var(--warning);
+}
+
 /* ============================================================
    Terminal drawer
    ============================================================ */
@@ -2251,6 +2328,158 @@ pre,
 .custom-endpoint {
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+.secret-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.secret-input .input {
+  padding-right: 40px;
+}
+
+.secret-input-toggle {
+  position: absolute;
+  right: 5px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.secret-input-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.custom-endpoint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.custom-endpoint-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.custom-endpoint-actions .btn-secondary:disabled:hover {
+  background: var(--surface);
+}
+
+.custom-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.custom-probe-status {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.custom-probe-status > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.custom-probe-status.is-ok {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+}
+
+.custom-probe-status.is-warn {
+  border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
+  color: var(--warning);
+}
+
+.custom-probe-status.is-error {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+}
+
+.custom-model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-model-filter {
+  height: 34px;
+  font-size: 12.5px;
+}
+
+.custom-model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+
+.custom-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.custom-model-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.custom-model-chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.custom-model-chip.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 500;
 }
 
 /* Permission rules */

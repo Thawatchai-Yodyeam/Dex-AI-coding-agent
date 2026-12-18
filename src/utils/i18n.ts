@@ -1,4 +1,5 @@
 import type { ApprovalReason, PermissionTool } from '../types/agent';
+import type { CustomEndpointProbeErrorKind } from '../services/agent/providers/customEndpoint';
 
 export type AppLanguage = 'th' | 'en';
 
@@ -189,6 +190,13 @@ const th = {
   learnCheckHint: 'Dex เว้นบางส่วนไว้เป็น TODO(you) ให้คุณเขียน — เขียนเสร็จแล้วกดให้ตรวจ หรือพิมพ์ถามได้เลย',
   learnCheck: 'เขียนเสร็จแล้ว ตรวจให้หน่อย',
   learnCheckMessage: 'เขียนส่วน TODO(you) เสร็จแล้ว ช่วยตรวจให้หน่อย',
+  modeDefense: 'ซ้อมสอบ',
+  defenseProgress: (question: number, total: number) => `ข้อ ${question}/${total}`,
+  defenseChipTooltip: 'กำลังซ้อมสอบโปรเจกต์ (agent อ่านอย่างเดียว ไม่แก้ไฟล์) — กดเพื่อจบตอนนี้และรับสรุปคะแนน',
+  defenseHint: 'คำตอบนี้อยู่ในการซ้อมสอบโปรเจกต์ (/defense)',
+  defenseNotRunning: 'ยังไม่ได้ซ้อมสอบอยู่ — พิมพ์ `/defense` เพื่อเริ่ม',
+  defenseCommandBusy: 'กำลังซ้อมสอบอยู่ ระหว่างนี้ใช้คำสั่งนี้ไม่ได้ — ตอบคำถามต่อ หรือพิมพ์ `/defense stop` เพื่อจบก่อน',
+  qpDefenseTitle: 'ซ้อมสอบโปรเจกต์',
   terminalToggle: 'เปิด/ปิด Terminal',
   clearChat: 'ล้างการสนทนานี้',
   confirmClearChat: 'กดอีกครั้งเพื่อล้าง',
@@ -207,6 +215,7 @@ const th = {
   qpTestTitle: 'รันเทสต์',
   qpTestPrompt: 'หาวิธีรันเทสต์หรือ build ของโปรเจกต์นี้ แล้วรันและสรุปผล',
   qpReportTitle: 'เขียนเล่มรายงาน',
+  qpSlidesTitle: 'ทำสไลด์นำเสนอ',
 
   // Composer
   inputPlaceholder: 'ตอบกลับ Dex…  (/help ดูคำสั่ง · @ อ้างถึงไฟล์)',
@@ -215,13 +224,13 @@ const th = {
   stopBtn: 'หยุด',
   modelLabel: 'โมเดล',
   effortLabel: 'ระดับการคิด',
-  effortNone: 'ไม่คิด',
-  effortMinimal: 'คิดน้อยสุด',
-  effortLow: 'คิดเร็ว',
-  effortMedium: 'ปานกลาง',
-  effortHigh: 'คิดลึก',
-  effortXhigh: 'คิดลึกมาก',
-  effortMax: 'สูงสุด',
+  effortNone: 'None',
+  effortMinimal: 'Minimal',
+  effortLow: 'Low',
+  effortMedium: 'Medium',
+  effortHigh: 'High',
+  effortXhigh: 'XHigh',
+  effortMax: 'Max',
   disclaimer: 'Dex ทำงานกับไฟล์จริงในเครื่อง — ตรวจสอบก่อนอนุญาตทุกครั้ง',
 
   // Messages & tools
@@ -292,6 +301,7 @@ const th = {
     subagent: 'Subagent',
     web_search: 'ค้นเว็บ',
     memory: 'Memory',
+    budget_check: 'งบรายวัน',
   } as Record<string, string>,
   subagentBrief: 'งานที่สั่ง',
   subagentReport: 'รายงาน',
@@ -315,6 +325,7 @@ const th = {
     web_fetch: 'Dex จะเชื่อมต่ออินเทอร์เน็ตไปที่โดเมนนี้ — ตรวจว่า URL ไม่มีข้อมูลลับก่อนอนุญาต',
     browser_open: 'Dex จะเปิดเว็บไซต์นี้ใน browser pane — ตรวจว่า URL ไม่มีข้อมูลลับก่อนอนุญาต',
     browser_script: 'Dex จะรัน JavaScript ในหน้าเว็บที่เปิดอยู่ — script ส่งข้อมูลออกไปข้างนอกได้',
+    daily_budget: 'ค่าใช้จ่ายโดยประมาณของวันนี้ถึงงบที่ตั้งไว้แล้ว — ทำคำขอนี้ต่อ เพิ่มงบ หรือหยุดตรงนี้?',
   } as Record<ApprovalReason, string>,
   stepsSoFar: (n: number) => `ทำไปแล้ว ${n} รอบ`,
   todoStatus: { pending: 'ยังไม่เริ่ม', in_progress: 'กำลังทำ', completed: 'เสร็จแล้ว' },
@@ -328,6 +339,36 @@ const th = {
   lastRequest: 'รอบล่าสุด',
   resetTokens: 'รีเซ็ตตัวนับ',
   noTokensYet: 'ยังไม่มีการส่งข้อความในแชทนี้',
+
+  // Costs (estimates in baht)
+  costChat: 'ค่าใช้จ่ายแชทนี้ (ประมาณ)',
+  costToday: 'วันนี้ทั้งหมด',
+  costUnknown: 'ไม่ทราบราคา',
+  costUnknownHint: 'ไม่ทราบราคาของโมเดลนี้ — ใส่ราคาเองได้ใน ตั้งค่า → ค่าใช้จ่าย',
+  costPartialHint: 'บางคำตอบใช้โมเดลที่ไม่ทราบราคา จึงไม่ได้นับรวม',
+  costEstimateHint: 'ราคาโดยประมาณจากราคาตามประกาศของค่าย ไม่ใช่ยอดเรียกเก็บจริง',
+  costUsd: (usd: string) => `≈ ${usd} USD (ประมาณ)`,
+  budgetSummary: (spent: string, budget: string) => `วันนี้ ${spent} จากงบ ${budget}`,
+  budgetContinueBtn: 'ทำคำขอนี้ต่อ',
+  budgetRaiseBtn: (amount: string) => `เพิ่มงบเป็น ${amount}`,
+  tabCosts: 'ค่าใช้จ่าย',
+  costsIntro: 'Dex ประมาณค่าใช้จ่ายจากจำนวน token กับราคาต่อ 1 ล้าน token ของแต่ละโมเดล ยอดที่จ่ายจริงดูได้ที่หน้าบิลของแต่ละค่าย',
+  usdToThbLabel: 'อัตราแลกเปลี่ยน (บาทต่อ 1 USD)',
+  usdToThbHint: (rate: number) => `เป็นค่าประมาณ (ค่าเริ่มต้น ${rate} บาท) ปรับให้ตรงกับเรทที่บัตรของคุณใช้ได้`,
+  dailyBudgetLabel: 'งบต่อวัน (บาท)',
+  dailyBudgetHint: 'เมื่อยอดประมาณของวันนี้ถึงงบ Dex จะหยุดก่อนเรียกโมเดลครั้งถัดไปแล้วถามก่อน ว่างไว้ = ไม่จำกัด (นับเฉพาะโมเดลที่รู้ราคา)',
+  todaySpent: (amount: string) => `วันนี้ใช้ไปแล้ว ${amount}`,
+  priceTableLabel: 'ราคาโมเดล (USD ต่อ 1 ล้าน token)',
+  priceTableHint: 'ราคาในตัวมีเฉพาะ Claude ส่วนโมเดลอื่นใส่ราคาจากหน้าราคาของค่ายได้เอง ราคาที่ใส่ตรงนี้ใช้แทนราคาในตัว ช่อง cache ว่างไว้ = คิดเท่าราคาอินพุต',
+  priceModel: 'โมเดล',
+  priceInput: 'อินพุต',
+  priceOutput: 'เอาต์พุต',
+  priceCacheRead: 'อ่าน cache',
+  priceCacheWrite: 'เขียน cache',
+  priceReset: 'ใช้ราคาในตัว',
+  priceAddModel: 'เพิ่มโมเดลอื่น (ใส่ ID)',
+  priceAddBtn: 'เพิ่ม',
+  priceIncomplete: 'ใส่ราคาอินพุตและเอาต์พุตให้ครบก่อน ราคานี้ถึงจะถูกใช้',
 
   // Terminal
   liveTerminal: 'Terminal',
@@ -381,11 +422,52 @@ const th = {
   apiKeysIntro:
     'ใส่ API Key ของค่ายที่ใช้ คีย์ถูกเก็บแบบเข้ารหัสใน Windows Credential Manager (ไม่อยู่ใน localStorage) ส่วนคีย์ที่โหลดจาก .env จะไม่ถูกบันทึกเลย',
   apiKeyPlaceholder: (name: string) => `API Key ของ ${name}`,
+  showApiKey: 'แสดง API Key',
+  hideApiKey: 'ซ่อน API Key',
   customEndpointTitle: 'Custom endpoint (OpenAI-compatible)',
   customEndpointHint:
-    'ใช้กับ Ollama, LM Studio, OpenRouter, vLLM หรือ server ใดก็ได้ที่มี /chat/completions และรองรับ tool calling — http ใช้ได้เฉพาะ localhost/127.0.0.1 ส่วนที่อื่นต้องเป็น https',
+    'ใช้กับ llama.cpp (llama-server), Colab + Cloudflare Tunnel, vLLM, LM Studio, Ollama, OpenRouter หรือ server ใดก็ได้ที่มี /chat/completions และรองรับ tool calling — http ใช้ได้เฉพาะ localhost/127.0.0.1 ส่วนที่อื่นต้องเป็น https',
+  customBaseUrlPlaceholder: 'https://xxxx.trycloudflare.com/v1 หรือ http://localhost:8080/v1',
   customModelsLabel: 'ชื่อโมเดล (คั่นด้วย ,)',
   customKeyLabel: 'API Key (ไม่บังคับ)',
+  customKeyPlaceholder: 'sk-... (เว้นว่างได้ถ้าเซิร์ฟเวอร์ไม่ต้องใช้)',
+  customTestBtn: 'ทดสอบและดึงโมเดล',
+  customTestingBtn: 'กำลังเชื่อมต่อ…',
+  customCancelTestBtn: 'ยกเลิก',
+  customProbeSuccess: (count: number, latencyMs: number, autoFilled: boolean, appendedV1: boolean) => {
+    const v1 = appendedV1 ? ' · เติม /v1 ให้แล้ว' : '';
+    const detail = autoFilled ? ' (เติมให้ด้านล่างแล้ว)' : ' — คลิกเลือกโมเดลที่ต้องการด้านล่าง';
+    return `เชื่อมต่อสำเร็จ (${latencyMs} ms) · พบ ${count} โมเดล${detail}${v1}`;
+  },
+  customProbeEmpty: (latencyMs: number, appendedV1: boolean) =>
+    `เชื่อมต่อสำเร็จ (${latencyMs} ms)${appendedV1 ? ' · เติม /v1 ให้แล้ว' : ''} แต่เซิร์ฟเวอร์ไม่ได้ส่งรายชื่อโมเดลกลับมา — พิมพ์ชื่อโมเดลเองด้านล่างได้`,
+  customProbeError: (kind: CustomEndpointProbeErrorKind, status?: number, detail?: string) => {
+    const suffix = detail ? ` (${detail})` : '';
+    switch (kind) {
+      case 'invalid_url':
+        return 'Base URL ไม่ถูกต้อง — ต้องขึ้นต้นด้วย https:// หรือ http://';
+      case 'insecure_remote_http':
+        return 'URL ภายนอกต้องใช้ https:// (http:// ใช้ได้เฉพาะ localhost และ 127.0.0.1)';
+      case 'unauthorized':
+        return `ยืนยันตัวตนไม่ผ่าน (HTTP ${status ?? 401}) — ตรวจสอบ API Key อีกครั้ง${suffix}`;
+      case 'not_found':
+        return `ไม่พบเส้นทาง /models (HTTP ${status ?? 404}) — ตรวจสอบ Base URL (เช่นลงท้ายด้วย /v1) หรือพิมพ์ชื่อโมเดลเองด้านล่าง${suffix}`;
+      case 'bad_gateway':
+        return `เซิร์ฟเวอร์ปลายทางไม่ตอบสนอง (HTTP ${status ?? 502}) — ตรวจสอบว่า Colab / Cloudflare Tunnel ยังรันอยู่${suffix}`;
+      case 'invalid_response':
+        return 'เซิร์ฟเวอร์ไม่ตอบเป็น JSON แบบ OpenAI /models — ตรวจสอบว่า Base URL ถูกต้อง (เช่นลงท้ายด้วย /v1)';
+      case 'timeout':
+        return 'เชื่อมต่อหมดเวลา (12 วินาที) — ตรวจสอบว่าเซิร์ฟเวอร์และ Tunnel ยังเปิดอยู่';
+      case 'network':
+        return `เชื่อมต่อไม่สำเร็จ — ตรวจสอบว่าเซิร์ฟเวอร์/Tunnel ยังรันอยู่ และเปิด CORS บนเซิร์ฟเวอร์แล้ว${suffix}`;
+      default:
+        return `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${status ?? '?'})${suffix}`;
+    }
+  },
+  customFilterModels: 'ค้นหาโมเดล…',
+  customModelsMore: (shown: number, total: number) => `แสดง ${shown} จาก ${total} โมเดล — พิมพ์ค้นหาเพื่อกรองเพิ่ม`,
+  customUseActiveBtn: 'ใช้เป็นโมเดลหลัก',
+  customActiveModel: (model: string) => `กำลังใช้เป็นโมเดลหลัก: ${model}`,
   noModel: 'ยังไม่ได้เลือกโมเดล',
   notificationsLabel: 'แจ้งเตือน',
   notificationsDesc: 'แจ้งเตือนของ Windows เมื่อ Dex ทำงานเสร็จหรือรอให้อนุมัติ ขณะที่คุณสลับไปใช้หน้าต่างอื่น',
@@ -450,6 +532,8 @@ const th = {
   designLatest: (version: number) => `ล่าสุด (v${version})`,
   designExport: 'Export เป็นไฟล์ HTML',
   designExported: (path: string) => `Export ไปที่ ${path} แล้ว`,
+  designExportPdf: 'Export เป็น PDF',
+  designExportPdfHint: 'บันทึกหน้านี้เป็น PDF ใน docs/slides/ (สไลด์ละหนึ่งหน้า)',
   designViewingOld: (version: number) => `กำลังดูเวอร์ชันเก่า v${version}`,
   designRestore: 'ใช้เวอร์ชันนี้',
   designNoPage: 'โปรเจกต์นี้ยังไม่มีหน้าให้แสดง — สั่งในแชทให้ Dex ออกแบบต่อได้เลย',
@@ -477,6 +561,7 @@ const th = {
   previewEnlarge: 'คลิกเพื่อขยาย',
   previewShrink: 'คลิกเพื่อย่อ',
   toolPreviewAlt: 'ภาพเทียบดีไซน์ (ซ้าย) กับแอป (ขวา) กรอบสีแดงคือจุดที่ต่างกัน',
+  visualCheckAlt: 'หน้าเดิมก่อนแก้ (ซ้าย) กับหน้าตอนนี้ (ขวา) กรอบสีแดงคือจุดที่เปลี่ยน',
   dateLocale: 'th-TH',
   chatSaveFailed: (err: string) => `บันทึกแชทลงเครื่องไม่สำเร็จ — ถ้าปิดแอปตอนนี้ข้อความล่าสุดอาจหาย (${err})`,
 };
@@ -667,6 +752,13 @@ const en: Translation = {
   learnCheckHint: 'Dex left some parts as TODO(you) for you to write. When you are done, ask for a review, or just type a question.',
   learnCheck: "I'm done, check my work",
   learnCheckMessage: "I've written the TODO(you) parts. Please check my work.",
+  modeDefense: 'Defense',
+  defenseProgress: (question: number, total: number) => `Q${question}/${total}`,
+  defenseChipTooltip: 'Project defense rehearsal in progress (the agent only reads, no file changes). Click to end it now and get the scorecard.',
+  defenseHint: 'This answer is part of a project defense rehearsal (/defense)',
+  defenseNotRunning: 'No defense rehearsal is running. Type `/defense` to start one.',
+  defenseCommandBusy: 'A defense rehearsal is running, so this command is not available. Answer the question, or type `/defense stop` to end it first.',
+  qpDefenseTitle: 'Rehearse your project defense',
   terminalToggle: 'Toggle terminal',
   clearChat: 'Clear this conversation',
   confirmClearChat: 'Click again to clear',
@@ -684,6 +776,7 @@ const en: Translation = {
   qpTestTitle: 'Run tests',
   qpTestPrompt: 'Find how to run the tests or build for this project, run them, and summarize',
   qpReportTitle: 'Write a project report',
+  qpSlidesTitle: 'Make presentation slides',
 
   inputPlaceholder: 'Reply to Dex…  (/help for commands, @ to mention a file)',
   composerLabel: 'Message to Dex',
@@ -691,12 +784,12 @@ const en: Translation = {
   stopBtn: 'Stop',
   modelLabel: 'Model',
   effortLabel: 'Thinking',
-  effortNone: 'No thinking',
+  effortNone: 'None',
   effortMinimal: 'Minimal',
-  effortLow: 'Quick',
-  effortMedium: 'Balanced',
-  effortHigh: 'Deep',
-  effortXhigh: 'Extra deep',
+  effortLow: 'Low',
+  effortMedium: 'Medium',
+  effortHigh: 'High',
+  effortXhigh: 'XHigh',
   effortMax: 'Max',
   disclaimer: 'Dex works on real files on this machine — review before approving.',
 
@@ -765,6 +858,7 @@ const en: Translation = {
     subagent: 'Subagent',
     web_search: 'Web search',
     memory: 'Memory',
+    budget_check: 'Daily budget',
   },
   subagentBrief: 'Brief',
   subagentReport: 'Report',
@@ -788,6 +882,7 @@ const en: Translation = {
     web_fetch: 'Dex will connect to this domain over the internet — make sure the URL holds no secrets',
     browser_open: 'Dex will open this site in the browser pane — make sure the URL holds no secrets',
     browser_script: 'Dex will run JavaScript in the open page — a script can send data anywhere',
+    daily_budget: "Today's estimated spend has reached your daily budget — finish this request, raise the budget, or stop here?",
   },
   stepsSoFar: (n: number) => `${n} steps so far`,
   todoStatus: { pending: 'pending', in_progress: 'in progress', completed: 'done' },
@@ -800,6 +895,36 @@ const en: Translation = {
   lastRequest: 'Last response',
   resetTokens: 'Reset counter',
   noTokensYet: 'Nothing sent in this chat yet',
+
+  // Costs (estimates in baht)
+  costChat: 'Cost of this chat (estimate)',
+  costToday: 'Today in total',
+  costUnknown: 'price unknown',
+  costUnknownHint: 'The price of this model is unknown — add it in Settings → Costs',
+  costPartialHint: 'Some answers used a model with an unknown price and are not counted',
+  costEstimateHint: "An estimate from the providers' list prices, not your actual bill",
+  costUsd: (usd: string) => `≈ ${usd} USD (estimate)`,
+  budgetSummary: (spent: string, budget: string) => `Today ${spent} of ${budget}`,
+  budgetContinueBtn: 'Finish this request',
+  budgetRaiseBtn: (amount: string) => `Raise to ${amount}`,
+  tabCosts: 'Costs',
+  costsIntro: "Dex estimates costs from token counts and each model's price per 1M tokens. See each provider's billing page for what you actually pay.",
+  usdToThbLabel: 'Exchange rate (baht per US dollar)',
+  usdToThbHint: (rate: number) => `An estimate (default ${rate} baht). Set it to the rate your card uses.`,
+  dailyBudgetLabel: 'Daily budget (baht)',
+  dailyBudgetHint: "When today's estimated spend reaches it, Dex stops before the next model request and asks. Empty = no limit (only models with a known price count).",
+  todaySpent: (amount: string) => `Spent today: ${amount}`,
+  priceTableLabel: 'Model prices (USD per 1M tokens)',
+  priceTableHint: "Built-in prices cover Claude only; add other models from their provider's pricing page. Prices here replace the built-in ones. An empty cache field is charged at the input price.",
+  priceModel: 'Model',
+  priceInput: 'Input',
+  priceOutput: 'Output',
+  priceCacheRead: 'Cache read',
+  priceCacheWrite: 'Cache write',
+  priceReset: 'Use built-in price',
+  priceAddModel: 'Add another model (ID)',
+  priceAddBtn: 'Add',
+  priceIncomplete: 'Fill in both input and output for this price to be used',
 
   liveTerminal: 'Terminal',
   stopProcess: 'Stop command',
@@ -851,11 +976,52 @@ const en: Translation = {
   apiKeysIntro:
     'Enter keys for the providers you use. Keys are stored encrypted in Windows Credential Manager (not in localStorage); keys loaded from .env are never saved.',
   apiKeyPlaceholder: (name: string) => `${name} API key`,
+  showApiKey: 'Show API key',
+  hideApiKey: 'Hide API key',
   customEndpointTitle: 'Custom endpoint (OpenAI-compatible)',
   customEndpointHint:
-    'For Ollama, LM Studio, OpenRouter, vLLM or any server with /chat/completions and tool calling. Plain http works only for localhost/127.0.0.1; anything else must be https.',
+    'For llama.cpp (llama-server), Colab + Cloudflare Tunnel, vLLM, LM Studio, Ollama, OpenRouter or any server with /chat/completions and tool calling. Plain http works only for localhost/127.0.0.1; anything else must be https.',
+  customBaseUrlPlaceholder: 'https://xxxx.trycloudflare.com/v1 or http://localhost:8080/v1',
   customModelsLabel: 'Model names (comma-separated)',
   customKeyLabel: 'API key (optional)',
+  customKeyPlaceholder: 'sk-... (optional if server requires no key)',
+  customTestBtn: 'Test & fetch models',
+  customTestingBtn: 'Connecting…',
+  customCancelTestBtn: 'Cancel',
+  customProbeSuccess: (count: number, latencyMs: number, autoFilled: boolean, appendedV1: boolean) => {
+    const v1 = appendedV1 ? ' · appended /v1' : '';
+    const detail = autoFilled ? ' (filled in below)' : ' — pick models below';
+    return `Connected (${latencyMs} ms) · ${count} ${count === 1 ? 'model' : 'models'} found${detail}${v1}`;
+  },
+  customProbeEmpty: (latencyMs: number, appendedV1: boolean) =>
+    `Connected (${latencyMs} ms)${appendedV1 ? ' · appended /v1' : ''}, but the server returned no models — type model names manually below.`,
+  customProbeError: (kind, status, detail) => {
+    const suffix = detail ? ` (${detail})` : '';
+    switch (kind) {
+      case 'invalid_url':
+        return 'Invalid Base URL — must start with https:// or http://';
+      case 'insecure_remote_http':
+        return 'Remote endpoints must use https:// (plain http:// works only for localhost and 127.0.0.1).';
+      case 'unauthorized':
+        return `Authentication failed (HTTP ${status ?? 401}) — check your API key${suffix}`;
+      case 'not_found':
+        return `Endpoint /models not found (HTTP ${status ?? 404}) — verify the Base URL (e.g. ending with /v1) or type model names manually${suffix}`;
+      case 'bad_gateway':
+        return `Upstream server unreachable (HTTP ${status ?? 502}) — check that Colab / Cloudflare Tunnel is still running${suffix}`;
+      case 'invalid_response':
+        return 'Server did not return an OpenAI-compatible /models JSON response — verify the Base URL (e.g. ending with /v1).';
+      case 'timeout':
+        return 'Connection timed out (12s) — check that the server and tunnel are still running.';
+      case 'network':
+        return `Could not reach the server — check that the server/tunnel is running and CORS is enabled${suffix}`;
+      default:
+        return `Server returned an error (HTTP ${status ?? '?'})${suffix}`;
+    }
+  },
+  customFilterModels: 'Filter models…',
+  customModelsMore: (shown: number, total: number) => `Showing ${shown} of ${total} models — type to filter`,
+  customUseActiveBtn: 'Use as active model',
+  customActiveModel: (model: string) => `Active model: ${model}`,
   noModel: 'No model selected',
   notificationsLabel: 'Notifications',
   notificationsDesc: 'Show a Windows notification when Dex finishes or needs your approval while you are in another window.',
@@ -919,6 +1085,8 @@ const en: Translation = {
   designLatest: (version: number) => `Latest (v${version})`,
   designExport: 'Export as HTML files',
   designExported: (path: string) => `Exported to ${path}`,
+  designExportPdf: 'Export as PDF',
+  designExportPdfHint: 'Save this page as a PDF in docs/slides/ (one page per slide)',
   designViewingOld: (version: number) => `Viewing old version v${version}`,
   designRestore: 'Use this version',
   designNoPage: 'This project has no page to show yet. Ask Dex in the chat to continue the design.',
@@ -946,6 +1114,7 @@ const en: Translation = {
   previewEnlarge: 'Click to enlarge',
   previewShrink: 'Click to shrink',
   toolPreviewAlt: 'The design (left) and the app (right); red boxes mark where they differ',
+  visualCheckAlt: 'The page before the change (left) and now (right); red boxes mark what changed',
   dateLocale: 'en-GB',
   chatSaveFailed: (err: string) => `Could not save this chat to disk — recent messages may be lost if you close the app (${err})`,
 };

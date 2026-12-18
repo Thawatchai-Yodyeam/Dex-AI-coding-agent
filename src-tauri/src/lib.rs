@@ -4272,6 +4272,11 @@ const BROWSER_CDP_METHODS: &[&str] = &[
     "Emulation.setDeviceMetricsOverride",
     "Emulation.clearDeviceMetricsOverride",
     "Page.captureScreenshot",
+    // design compare / visual_check: page size for full-page captures, and hiding scrollbars
+    "Page.getLayoutMetrics",
+    "Emulation.setScrollbarsHidden",
+    // Dex Design export_pdf: prints a design page (slides) to PDF
+    "Page.printToPDF",
     "Page.reload",
     "Page.getNavigationHistory",
     "Page.navigateToHistoryEntry",
@@ -5298,6 +5303,7 @@ mod tests {
         assert!(!ok("https://user:pw@example.com/"));
         assert!(BROWSER_CDP_METHODS.contains(&"Runtime.evaluate"));
         assert!(!BROWSER_CDP_METHODS.contains(&"Network.getCookies"));
+        assert!(BROWSER_CDP_METHODS.contains(&"Page.getLayoutMetrics"));
     }
 
     #[test]

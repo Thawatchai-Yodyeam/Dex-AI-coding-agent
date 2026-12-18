@@ -65,6 +65,42 @@ function toolCallResponse() {
   return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { status: 200 });
 }
 
+describe('read-only turns (/defense)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    bridge.readFile.mockRejectedValue(new Error('not found'));
+  });
+
+  it('blocks tools that would change files with a neutral read-only message, without asking the user', async () => {
+    const writeCall = { choices: [{ delta: { tool_calls: [{ index: 0, id: 'w1', function: { name: 'write_file', arguments: '{"path":"a.txt","content":"x"}' } }] } }] };
+    const text = { choices: [{ delta: { content: 'Question 1' } }] };
+    const responses = [writeCall, text];
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(`data: ${JSON.stringify(responses.shift())}\n\ndata: [DONE]\n\n`, { status: 200 }));
+    const asked: string[] = [];
+    const updates: { name: string; status: string; error?: string }[] = [];
+    const callbacks: AgentCallbacks = {
+      onTextChunk: () => {},
+      onToolStart: () => {},
+      onToolUpdate: (tool) => updates.push({ name: tool.name, status: tool.status, error: tool.error }),
+      onRequestApproval: async (tool) => {
+        asked.push(tool.name);
+        return 'once';
+      },
+    };
+    const agent = new MultiProviderAgentService(settings({ provider: 'openai', model: 'gpt-6.1-sol', apiKeys: { openai: 'k' } as any }));
+    const res = await agent.sendMessage({ text: 'start', readOnly: true }, callbacks);
+
+    expect(asked).toEqual([]);
+    expect(updates.at(-1)).toMatchObject({ name: 'write_file', status: 'rejected' });
+    expect(updates.at(-1)?.error).toContain('read-only');
+    expect(updates.at(-1)?.error).not.toContain('Plan mode');
+    expect(res.text).toBe('Question 1');
+    fetchSpy.mockRestore();
+  });
+});
+
 describe('native history persistence', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,6 +160,7 @@ describe('step limit', () => {
 
     expect(asked).toEqual(['continue_turn']);
     expect(fetchSpy).toHaveBeenCalledTimes(STEPS_PER_CONFIRM);
+    expect(res.stopped).toBe(true);
     expect(res.text).toContain(`${STEPS_PER_CONFIRM} steps`);
     // ประวัติจบด้วย assistant — เทิร์นถัดไปส่งต่อได้โดยไม่มี tool call ค้าง
     const history = JSON.parse(agent.exportHistory()!).history;

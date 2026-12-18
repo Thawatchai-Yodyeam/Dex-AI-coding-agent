@@ -15,13 +15,16 @@ describe('PROVIDERS_CATALOG', () => {
 });
 
 describe('custom endpoint models', () => {
-  it('reads a de-duplicated list from settings and never sends a reasoning effort', () => {
+  it('reads a de-duplicated list from settings and supports standard reasoning efforts', () => {
     const settings = { customModels: ' llama3.3, qwen3:32b\nllama3.3 ,, ' };
     expect(customModelIds(settings)).toEqual(['llama3.3', 'qwen3:32b']);
     expect(modelsFor('custom', settings).map((m) => m.id)).toEqual(['llama3.3', 'qwen3:32b']);
     expect(modelsFor('openai', settings).length).toBeGreaterThan(0);
-    expect(findModel('custom', 'anything')?.efforts).toEqual(['none']);
-    expect(effectiveEffort({ provider: 'custom', model: 'llama3.3', reasoningEffort: 'high' })).toBe('none');
+    expect(findModel('custom', 'anything')?.efforts).toEqual(['none', 'low', 'medium', 'high', 'xhigh']);
+    expect(findModel('custom', 'anything')?.defaultEffort).toBe('medium');
+    expect(effectiveEffort({ provider: 'custom', model: 'llama3.3', reasoningEffort: 'high' })).toBe('high');
+    expect(effectiveEffort({ provider: 'custom', model: 'llama3.3', reasoningEffort: 'xhigh' })).toBe('xhigh');
+    expect(effectiveEffort({ provider: 'custom', model: 'llama3.3', reasoningEffort: 'max' })).toBe('medium');
   });
 });
 

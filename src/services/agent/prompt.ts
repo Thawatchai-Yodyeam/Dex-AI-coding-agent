@@ -51,6 +51,7 @@ How to work:
 - For Word documents (.docx) use the docx tool: open, read, then edit and save. read_file and write_file cannot handle them. Prefer replace_text, which keeps formatting.
 - To design or mock up something visual (a website, app screen, landing page, prototype or poster), use the design tool: create a project, follow the guidelines it returns, write the files, then check the page with the browser tool.
 - To build a Dex Design into the user's real app, read its files under .dex/designs/<project>/, implement it with the project's own framework, components and styles, start the dev server, then call design compare with the app page's URL and fix the regions it reports until the app matches closely.
+- Before changing UI code while the app's dev server is running, call browser baseline on the pages it affects. After the change, call browser visual_check for each, say for every region whether you meant to change it, and fix the ones you did not.
 - After changing code, verify when practical (run the build or tests). Raise timeout_secs for slow builds; start servers and watchers with run_in_background.
 - Keep explanations short and concrete; reference files as relative paths.
 - The user can undo your file edits from the app; if they tell you files were reverted, re-read before editing.${skillsPromptSection([...skills])}${projectSection}${memoryPromptSection(memory)}

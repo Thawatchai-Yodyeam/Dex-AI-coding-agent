@@ -2,6 +2,7 @@ import { browserPane, type DeviceEmulation } from '../browser/pane';
 import { tauriBridge, type DesignInfo, type DesignVersion } from '../tauriBridge';
 import { COMMENT_MODE_OFF, COMMENT_MODE_ON, READ_COMMENT_PICKS, setCommentPins } from './commentScripts';
 import { commentsPrompt, loadComments, sanitizePick, saveComments, type DesignComment, type DesignPick } from './comments';
+import { exportPageToPdf } from './slides';
 
 export type DesignDevice = 'desktop' | 'tablet' | 'mobile';
 
@@ -36,12 +37,16 @@ export interface DesignCanvasState {
   /** ชิ้นส่วนที่เพิ่งคลิก รอผู้ใช้พิมพ์คอมเมนต์ */
   draft: DesignPick | null;
   comments: DesignComment[];
+  /** กำลังส่งออกเป็น PDF อยู่ — ปิดปุ่มชั่วคราวและกัน applyDevice มากวนระหว่างพิมพ์ */
+  exportingPdf: boolean;
   error: string | null;
   /** ข้อความแจ้งผล เช่น export ไปที่ไหน */
   notice: string | null;
 }
 
 const OBSCURE_REASON = 'design-gallery';
+/** Where the toolbar's Export PDF button saves, relative to the workspace */
+const PDF_FOLDER = 'docs/slides';
 const COMMENT_POLL_MS = 250;
 
 /**
@@ -63,6 +68,7 @@ class DesignCanvasController {
     commenting: false,
     draft: null,
     comments: [],
+    exportingPdf: false,
     error: null,
     notice: null,
   };
@@ -74,6 +80,8 @@ class DesignCanvasController {
   private lastPaneUrl = '';
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
+  /** ระหว่าง exportPageToPdf กำลังใช้ pane จริง — ห้าม applyDevice หรือ syncWithPane เข้ามาแทรก */
+  private pdfCapturing = false;
 
   constructor() {
     browserPane.subscribe(this.syncWithPane);
@@ -96,7 +104,7 @@ class DesignCanvasController {
     const url = browserPane.getState().url;
     if (url === this.lastPaneUrl) return;
     this.lastPaneUrl = url;
-    if (this.state.active && this.base && url && url !== 'about:blank' && !url.startsWith(this.base)) this.exit();
+    if (!this.pdfCapturing && this.state.active && this.base && url && url !== 'about:blank' && !url.startsWith(this.base)) this.exit();
   };
 
   /** โปรเจกต์อยู่ใน workspace — เปลี่ยน workspace แล้วของเดิมใช้ต่อไม่ได้ */
@@ -271,6 +279,45 @@ class DesignCanvasController {
     }
   }
 
+  /** Toolbar button: saves the open page as a PDF in docs/slides/ of the workspace, without replacing a file */
+  async exportPdf() {
+    const { project, viewing, page } = this.state;
+    if (!project || this.state.exportingPdf) return;
+    this.pdfCapturing = true;
+    this.set({ exportingPdf: true, notice: null, error: null });
+    this.stopCommenting();
+    try {
+      const url = await tauriBridge.designPreviewUrl(this.workspace, project.id, viewing ?? undefined, page);
+      let res: Awaited<ReturnType<typeof exportPageToPdf>>;
+      try {
+        // Lay the page out at its real size rather than scaled into the canvas frame
+        await browserPane.setEmulation(null).catch(() => {});
+        res = await exportPageToPdf(url);
+      } finally {
+        this.pdfCapturing = false;
+        if (this.state.active && this.state.project?.id === project.id) {
+          await this.open(project.id, { page, version: viewing ?? undefined }).catch(() => null);
+        }
+      }
+      if ('error' in res) {
+        this.set({ error: res.error });
+        return;
+      }
+      const taken = await tauriBridge
+        .listDir(PDF_FOLDER, this.workspace)
+        .then((entries) => new Set(entries.map((e) => e.name.toLowerCase())))
+        .catch(() => new Set<string>());
+      const name = freePdfName(project.id, taken);
+      await tauriBridge.writeBinaryFile(`${PDF_FOLDER}/${name}`, res.data, this.workspace);
+      this.set({ notice: `${PDF_FOLDER}/${name}` });
+    } catch (err) {
+      this.set({ error: errorText(err) });
+    } finally {
+      this.pdfCapturing = false;
+      this.set({ exportingPdf: false });
+    }
+  }
+
   setDevice(device: DesignDevice) {
     this.set({ device });
     if (this.state.compare) void this.setCompare(true);
@@ -285,7 +332,7 @@ class DesignCanvasController {
 
   /** ให้หน้าเว็บคิดว่าจอกว้างเท่าอุปกรณ์ แล้วย่อภาพลงให้พอดีกรอบ */
   private async applyDevice() {
-    if (!this.state.active || !this.state.url || !this.frame || !browserPane.getState().created) return;
+    if (this.pdfCapturing || !this.state.active || !this.state.url || !this.frame || !browserPane.getState().created) return;
     await browserPane.setEmulation(deviceMetrics(stageDevice(this.state), this.frame)).catch((err) => {
       console.warn('Could not emulate the device size:', err);
     });
@@ -295,8 +342,8 @@ class DesignCanvasController {
 
   setCommenting(commenting: boolean) {
     if (!commenting) return this.stopCommenting();
-    const { project, viewing, compare, url } = this.state;
-    if (!project || !url || viewing !== null || compare || this.state.commenting) return;
+    const { project, viewing, compare, url, exportingPdf } = this.state;
+    if (!project || !url || viewing !== null || compare || this.state.commenting || exportingPdf) return;
     this.set({ commenting: true, draft: null });
     this.pollTimer = setInterval(() => void this.pollPicks(), COMMENT_POLL_MS);
     void this.pollPicks();
@@ -426,6 +473,14 @@ export function deviceMetrics(device: DesignDevice, frame: { width: number; heig
 /** ขนาดกรอบของจอจำลองในพื้นที่ที่มี: กว้างเท่าอุปกรณ์เมื่อพอ ไม่งั้นเต็มพื้นที่ */
 export function deviceFrame(device: DesignDevice, available: { width: number; height: number }) {
   return { width: Math.min(DESIGN_DEVICES[device].width, available.width), height: available.height };
+}
+
+/** `<project>.pdf`, or `<project>-2.pdf` and so on when that name is taken (names compared in lower case) */
+export function freePdfName(project: string, taken: Set<string>): string {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? `${project}.pdf` : `${project}-${n}.pdf`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
 }
 
 function errorText(err: unknown): string {

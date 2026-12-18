@@ -1,6 +1,7 @@
 import type { AIProvider, AppSettings, PermissionRule, TokenUsage, ToolCallRecord } from '../../types/agent';
 import { PROVIDERS_CATALOG, requiresApiKey, supportsImages } from '../../types/agent';
 import { tauriBridge } from '../tauriBridge';
+import { budgetStopNote, createTurnBudget } from './budget';
 import { COMPACT_AT_CHARS, compactHistory, type CompactionResult } from './compaction';
 import { estimateHistoryChars, fromNeutral, isUserTextTurn, pruneHistory, pruneHistoryToBudget, stripThinking, toNeutral } from './history';
 import { newRuleId } from './permissions';
@@ -245,7 +246,8 @@ export class MultiProviderAgentService {
     apiKey: string,
     callbacks: AgentCallbacks,
     turnVersion: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onUsage?: (usage: TokenUsage) => void
   ): Promise<TokenUsage | null> {
     if (estimateHistoryChars(this.history) <= COMPACT_AT_CHARS) return null;
     const before = this.history;
@@ -262,6 +264,7 @@ export class MultiProviderAgentService {
       if (signal?.aborted) throw new AgentAbortError();
       console.warn('Context compaction failed, trimming instead:', err);
     }
+    if (res) onUsage?.(res.usage);
     // ผู้ใช้สลับ/ล้างแชทระหว่างรอสรุป — ประวัตินี้ไม่ใช่ของเทิร์นนี้แล้ว
     if (this.version !== turnVersion || this.history !== before) throw new AgentAbortError();
     if (!res) {
@@ -347,39 +350,6 @@ export class MultiProviderAgentService {
       ...mcpTools,
     ];
     const format = formatFor(provider);
-    // token ที่ subagent ใช้ นับรวมกับของเทิร์นนี้ (คนจ่ายเงินคนเดียวกัน)
-    const subagentUsage = emptyUsage();
-    const subTools = subagentTools(builtins, mcpTools, skills, (name) => mcp?.isReadOnly(name) ?? false);
-    const subagentContext: ToolContext = { skills, signal, ...(mcp ? { mcp } : {}) };
-    const toolContext: ToolContext = {
-      ...subagentContext,
-      runSubagent: async (prompt, record, parentCallbacks) => {
-        const res = await runSubagent(
-          {
-            // อ่านอย่างเดียวด้วยกฎของโหมดวางแผน — คำสั่ง shell ที่แก้อะไรถูกกันก่อนถึงขั้นขออนุมัติ
-            settings: { ...settings, planMode: true },
-            apiKey,
-            systemPrompt: subagentSystemPrompt(settings, skillsPromptSection([...skills])),
-            tools: subTools,
-            driver: DRIVERS[format],
-            runTool: async (name, args, callbacks) =>
-              compactToolResult(
-                await executeTool(name, args, { ...settings, planMode: true }, callbacks, permissions, subagentContext),
-                name
-              ),
-            mcp: mcp ?? undefined,
-            signal,
-            nativeWebSearch,
-          },
-          prompt,
-          record,
-          parentCallbacks
-        );
-        addUsage(subagentUsage, res.usage);
-        return res;
-      },
-    };
-
     const turnVersion = ++this.version;
     this.turnVersion = turnVersion;
     this.history = pruneHistory(this.historyFor(format), format, MAX_HISTORY_MESSAGES);
@@ -413,6 +383,55 @@ export class MultiProviderAgentService {
       },
     };
 
+    // Daily budget: today's spend grows immediately after every model request (compaction, main loop, subagents);
+    // reaching the limit pauses before the next request to ask
+    const budget = createTurnBudget({ model: settings.model, settings: () => this.settings, callbacks: trackedCallbacks });
+    let stoppedAtBudget = false;
+    const allowBudgetStep = async () => {
+      if (stoppedAtBudget) return false;
+      if (await budget.allow()) return true;
+      stoppedAtBudget = true;
+      return false;
+    };
+    const budgetNote = () => (stoppedAtBudget ? budgetStopNote(settings.language) : undefined);
+
+    // token ที่ subagent ใช้ นับรวมกับของเทิร์นนี้ (คนจ่ายเงินคนเดียวกัน) — บันทึกทีละ step ผ่าน onUsage
+    const subagentUsage = emptyUsage();
+    const subTools = subagentTools(builtins, mcpTools, skills, (name) => mcp?.isReadOnly(name) ?? false);
+    const subagentContext: ToolContext = { skills, signal, ...(mcp ? { mcp } : {}) };
+    const toolContext: ToolContext = {
+      ...subagentContext,
+      readOnly: input.readOnly === true,
+      runSubagent: async (prompt, record, parentCallbacks) =>
+        runSubagent(
+          {
+            // อ่านอย่างเดียวด้วยกฎของโหมดวางแผน — คำสั่ง shell ที่แก้อะไรถูกกันก่อนถึงขั้นขออนุมัติ
+            settings: { ...settings, planMode: true },
+            apiKey,
+            systemPrompt: subagentSystemPrompt(settings, skillsPromptSection([...skills])),
+            tools: subTools,
+            driver: DRIVERS[format],
+            runTool: async (name, args, callbacks) =>
+              compactToolResult(
+                await executeTool(name, args, { ...settings, planMode: true }, callbacks, permissions, subagentContext),
+                name
+              ),
+            mcp: mcp ?? undefined,
+            signal,
+            nativeWebSearch,
+            onUsage: (u) => {
+              addUsage(subagentUsage, u);
+              budget.add(u);
+            },
+            allowStep: allowBudgetStep,
+            stopNote: budgetNote,
+          },
+          prompt,
+          record,
+          parentCallbacks
+        ),
+    };
+
     const ctx: TurnContext = {
       settings,
       apiKey,
@@ -424,15 +443,30 @@ export class MultiProviderAgentService {
       // โหมดวางแผนอ่านค่าล่าสุดทุกครั้ง — ผู้ใช้เปิดกลางเทิร์นแล้ว tool ถัดไปต้องหยุดแก้ไฟล์ทันที
       runTool: async (name, args) =>
         compactToolResult(
-          await executeTool(name, args, { ...settings, planMode: this.settings.planMode }, trackedCallbacks, permissions, toolContext),
+          await executeTool(
+            name,
+            args,
+            { ...settings, planMode: this.settings.planMode },
+            trackedCallbacks,
+            permissions,
+            toolContext
+          ),
           name
         ),
-      shouldContinue: (step) => confirmContinue(step, trackedCallbacks),
+      onUsage: (u) => budget.add(u),
+      shouldContinue: async (step) => {
+        if (stoppedAtBudget) return false;
+        if (!(await confirmContinue(step, trackedCallbacks))) return false;
+        return allowBudgetStep();
+      },
+      stopNote: budgetNote,
       nativeWebSearch,
     };
 
     try {
-      const compactionUsage = await this.compactIfNeeded(format, apiKey, trackedCallbacks, turnVersion, signal);
+      // Over budget before anything is spent (compaction included) — stopping here is like pressing Stop
+      if (!(await budget.allow())) throw new AgentAbortError();
+      const compactionUsage = await this.compactIfNeeded(format, apiKey, trackedCallbacks, turnVersion, signal, (u) => budget.add(u));
       this.history = pruneHistoryToBudget(this.history, format);
       turnHistory = ctx.history = this.history;
       snapshotLength = turnHistory.length;
@@ -440,8 +474,14 @@ export class MultiProviderAgentService {
       const result = await DRIVERS[format](ctx, input);
       if (compactionUsage) addUsage(result.usage, compactionUsage);
       if (subagentUsage.totalTokens > 0) addUsage(result.usage, subagentUsage);
-      return { text: result.text, tokenUsage: result.usage, durationMs: Date.now() - startTime };
+      return {
+        text: result.text,
+        tokenUsage: result.usage,
+        durationMs: Date.now() - startTime,
+        ...(result.stopped ? { stopped: true } : {}),
+      };
     } catch (err) {
+      // Completed model requests (compaction, main driver, subagents) were already recorded via onUsage
       // ย้อนประวัติให้สะอาด แล้วจำสิ่งที่ผู้ใช้ถามและที่ตอบไปแล้วแบบ text-only
       // — เฉพาะเมื่อประวัติยังเป็นของเทิร์นนี้ (ผู้ใช้อาจสลับ/ล้างแชทระหว่างทาง ซึ่งแทนที่ประวัติไปแล้ว)
       if (this.version === turnVersion && this.history === turnHistory) {

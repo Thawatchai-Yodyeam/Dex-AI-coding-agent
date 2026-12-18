@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Square, Brain, ChevronDown, ImagePlus, X, FileText } from 'lucide-react';
-import type { AppSettings, ImageAttachment, ReasoningEffort, TokenUsage } from '../types/agent';
+import type { AppSettings, ChatMessage, ImageAttachment, ReasoningEffort, TokenUsage } from '../types/agent';
 import { effectiveEffort, findModel, supportsImages } from '../types/agent';
 import { ModelOptions, modelOptionValue, parseModelOptionValue } from './ModelOptions';
 import type { Translation } from '../utils/i18n';
@@ -32,6 +32,8 @@ interface ComposerProps {
   showTokens?: boolean;
   images: ImageAttachment[];
   onImagesChange: React.Dispatch<React.SetStateAction<ImageAttachment[]>>;
+  /** The chat's messages, for the estimated cost on the token chip */
+  messages?: readonly ChatMessage[];
 }
 
 const MAX_TEXTAREA_PX = 280;
@@ -53,6 +55,7 @@ export const Composer: React.FC<ComposerProps> = ({
   showTokens = true,
   images,
   onImagesChange,
+  messages,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -289,6 +292,8 @@ export const Composer: React.FC<ComposerProps> = ({
               lastTokenUsage={lastTokenUsage}
               t={t}
               onReset={onResetTokens}
+              messages={messages}
+              pricing={settings}
             />
           )}
 

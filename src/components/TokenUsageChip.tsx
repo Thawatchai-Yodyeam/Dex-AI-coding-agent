@@ -1,13 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { TokenUsage } from '../types/agent';
+import type { AppSettings, ChatMessage, TokenUsage } from '../types/agent';
 import type { Translation } from '../utils/i18n';
+import { chatCost, formatThb, sanitizeBudget } from '../services/pricing';
+import { useTodaySpend } from '../hooks/useTodaySpend';
 
 interface TokenUsageChipProps {
   sessionTokens: number;
   lastTokenUsage?: TokenUsage | null;
   t: Translation;
   onReset?: () => void;
+  /** The chat's messages, for its estimated cost */
+  messages?: readonly ChatMessage[];
+  /** Exchange rate, price overrides and daily budget */
+  pricing?: Pick<AppSettings, 'usdToThb' | 'priceOverrides' | 'dailyBudgetThb'>;
 }
 
 export function formatTokens(n: number): string {
@@ -16,9 +22,13 @@ export function formatTokens(n: number): string {
   return n.toLocaleString();
 }
 
-export const TokenUsageChip: React.FC<TokenUsageChipProps> = ({ sessionTokens, lastTokenUsage, t, onReset }) => {
+export const TokenUsageChip: React.FC<TokenUsageChipProps> = ({ sessionTokens, lastTokenUsage, t, onReset, messages, pricing }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const cost = useMemo(() => (messages ? chatCost(messages, pricing) : null), [messages, pricing]);
+  const today = useTodaySpend();
+  const budget = sanitizeBudget(pricing?.dailyBudgetThb);
+  const overBudget = !!budget && today >= budget;
 
   useEffect(() => {
     if (!open) return;
@@ -45,6 +55,7 @@ export const TokenUsageChip: React.FC<TokenUsageChipProps> = ({ sessionTokens, l
         title={t.sessionTokens}
       >
         {formatTokens(sessionTokens)} {t.tokens}
+        {cost && cost.thb > 0 && <span className="token-chip-cost"> · {formatThb(cost.thb)}</span>}
       </button>
 
       {open && (
@@ -69,6 +80,19 @@ export const TokenUsageChip: React.FC<TokenUsageChipProps> = ({ sessionTokens, l
           ) : (
             <p className="popover-hint">{t.noTokensYet}</p>
           )}
+          {cost && (
+            <dl className="token-breakdown token-costs">
+              <dt>{t.costChat}</dt>
+              <dd>{cost.thb > 0 || !cost.unknown ? formatThb(cost.thb) : t.costUnknown}</dd>
+              <dt>{t.costToday}</dt>
+              <dd className={overBudget ? 'is-over-budget' : undefined}>
+                {formatThb(today)}
+                {budget ? ` / ${formatThb(budget)}` : ''}
+              </dd>
+            </dl>
+          )}
+          {cost?.unknown && <p className="popover-hint">{cost.thb > 0 ? t.costPartialHint : t.costUnknownHint}</p>}
+          {cost && <p className="popover-hint">{t.costEstimateHint}</p>}
           {onReset && (
             <button
               type="button"

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, TerminalSquare, Code2, ListChecks, FileText } from 'lucide-react';
+import { Search, TerminalSquare, Code2, ListChecks, FileText, Presentation, Gavel } from 'lucide-react';
 import type { Translation } from '../utils/i18n';
 import { DexMark } from './DexMark';
 
@@ -23,6 +23,8 @@ export const Welcome: React.FC<WelcomeProps> = ({ t, composer, onQuickPrompt }) 
     { icon: Code2, title: t.qpReviewTitle, prompt: t.qpReviewPrompt },
     { icon: ListChecks, title: t.qpTestTitle, prompt: t.qpTestPrompt },
     { icon: FileText, title: t.qpReportTitle, prompt: '/report' },
+    { icon: Presentation, title: t.qpSlidesTitle, prompt: '/slides' },
+    { icon: Gavel, title: t.qpDefenseTitle, prompt: '/defense' },
   ];
 
   return (

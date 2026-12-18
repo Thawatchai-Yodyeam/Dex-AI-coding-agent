@@ -23,6 +23,8 @@ import { attachMentionedFiles } from '../services/agent/mentions';
 import { planModeNote } from '../services/agent/planMode';
 import { learnModeNote } from '../services/agent/learnMode';
 import { matchReportCommand, reportBrief } from '../services/agent/report';
+import { matchSlidesCommand, slidesBrief } from '../services/agent/slides';
+import { DEFENSE_ENDED_NOTE, currentDefense, parseDefenseCommand, planDefenseTurn } from '../services/agent/defense';
 import type { SkillInfo } from '../services/tauriBridge';
 import { translations } from '../utils/i18n';
 import { notificationBody, notifyIfAway } from '../utils/notify';
@@ -44,6 +46,8 @@ export interface UseAgentChatProps {
   onSetPlanMode: (on: boolean) => void;
   /** Turns Learn mode on or off (the /learn command) */
   onSetLearnMode: (on: boolean) => void;
+  /** Sets the daily budget in baht (the "raise" button on the budget card) */
+  onSetDailyBudget?: (thb: number) => void;
 }
 
 /** ตัวเลือกของการส่งหนึ่งครั้ง */
@@ -108,6 +112,8 @@ function helpMessage(settings: AppSettings, instructionsFile: string | undefined
     `  - \`/plan\` — ${isEn ? 'turn Plan mode on or off (the agent reads and proposes a plan before changing anything)' : 'เปิดหรือปิดโหมดวางแผน (agent อ่านและเสนอแผนก่อน ยังไม่แก้อะไร)'}`,
     `  - \`/learn\` — ${isEn ? 'turn Learn mode on or off (the agent explains its changes and leaves small parts for you to write)' : 'เปิดหรือปิดโหมดสอน (agent อธิบายสิ่งที่แก้ และเว้นบางส่วนให้คุณเขียนเอง)'}`,
     `  - \`/report\` — ${isEn ? 'write a project report (.docx) about this workspace, with screenshots; add details after it, e.g. `/report for the CS362 final`' : 'เขียนเล่มรายงานโปรเจกต์ (.docx) จาก workspace นี้ พร้อมภาพหน้าจอ พิมพ์รายละเอียดต่อท้ายได้ เช่น `/report สำหรับวิชา CS362`'}`,
+    `  - \`/slides\` — ${isEn ? 'make presentation slides about this workspace and export them as a PDF; add details after it, e.g. `/slides 10 minutes, two presenters`' : 'ทำสไลด์นำเสนอโปรเจกต์จาก workspace นี้ แล้ว export เป็น PDF พิมพ์รายละเอียดต่อท้ายได้ เช่น `/slides นำเสนอ 10 นาที ผู้นำเสนอ 2 คน`'}`,
+    `  - \`/defense\` — ${isEn ? 'rehearse your project defense: the agent plays the committee and asks about your code; add details, e.g. `/defense 10 questions on the backend`; `/defense stop` ends it with a scorecard' : 'ซ้อมสอบโปรเจกต์: agent เป็นกรรมการถามเรื่องโค้ดของคุณ พิมพ์รายละเอียดต่อท้ายได้ เช่น `/defense 10 ข้อ เน้น backend` และ `/defense stop` เพื่อจบพร้อมสรุปคะแนน'}`,
     `  - \`/help\` — ${isEn ? 'show this help' : 'แสดงวิธีใช้'}`,
     `- **Skills:**`,
     ...skillLines,
@@ -127,6 +133,7 @@ export function useAgentChat({
   onAddPermissionRule,
   onSetPlanMode,
   onSetLearnMode,
+  onSetDailyBudget,
 }: UseAgentChatProps): UseAgentChatReturn {
   const [inputPrompt, setInputPrompt] = useState('');
   const [attachedImages, setAttachedImages] = useState<ImageAttachment[]>([]);
@@ -323,6 +330,12 @@ export function useAgentChat({
       else appendAssistantNote(settings.language === 'en' ? 'Nothing to undo.' : 'ไม่มีการแก้ไฟล์ให้ย้อน');
       return;
     }
+    const defenseCommand = parseDefenseCommand(prompt);
+    if (defenseCommand?.kind === 'stop' && !currentDefense(messagesRef.current)) {
+      setInputPrompt('');
+      appendAssistantNote(translations[settings.language].defenseNotRunning);
+      return;
+    }
 
     if (!settings.apiKeys[settings.provider]?.trim() && requiresApiKey(settings.provider)) {
       onOpenSettings();
@@ -334,8 +347,13 @@ export function useAgentChat({
     // `/ชื่อ-skill ข้อความ` → แนบคำสั่งของ skill ไปกับข้อความ (UI แสดงข้อความตามที่ผู้ใช้พิมพ์)
     let skillBlock = '';
     const reportRequest = matchReportCommand(prompt);
+    const slidesRequest = matchSlidesCommand(prompt);
     if (reportRequest !== null) {
       skillBlock = reportBrief(settings.language, reportRequest);
+    } else if (slidesRequest !== null) {
+      skillBlock = slidesBrief(settings.language, slidesRequest);
+    } else if (defenseCommand) {
+      // the rehearsal's brief and notes come from planDefenseTurn below
     } else if (prompt.startsWith('/')) {
       const hit = matchSkillCommand(prompt, await agent.listSkills());
       if (hit) {
@@ -355,6 +373,12 @@ export function useAgentChat({
         return;
       }
     }
+    // A rehearsal turn is read-only and counts as an answer, so a command such as /report could neither write nor be an answer
+    if (skillBlock && !defenseCommand && currentDefense(messagesRef.current)) {
+      setInputPrompt('');
+      appendAssistantNote(translations[settings.language].defenseCommandBusy);
+      return;
+    }
 
     isRunningRef.current = true;
     setIsRunning(true);
@@ -367,15 +391,19 @@ export function useAgentChat({
     const now = Date.now();
     const userMsgId = `user-${now}`;
     const assistantMsgId = `asst-${now}`;
-    const planMode = !options.planApproved && settings.planMode === true;
+    // A /defense rehearsal turn: read-only, and Plan and Learn mode notes would contradict the committee's role
+    const previousDefense = currentDefense(messagesRef.current);
+    const defense = planDefenseTurn(defenseCommand, messagesRef.current, settings.language);
+    const inDefense = defense.state !== null;
+    const planMode = !inDefense && !options.planApproved && settings.planMode === true;
     // คำตอบล่าสุดของ agent (ไม่นับข้อความแจ้งของแอป) เกิดในโหมดวางแผนไหม — ใช้บอก agent เมื่อโหมดถูกปิดไปแล้ว
     const previousTurnPlanned =
       [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.id.startsWith('asst-'))?.planned === true;
-    const planNote = planModeNote(planMode, previousTurnPlanned, options.planApproved);
-    const learnMode = settings.learnMode === true;
+    const planNote = inDefense ? null : planModeNote(planMode, previousTurnPlanned, options.planApproved);
+    const learnMode = !inDefense && settings.learnMode === true;
     const previousTurnLearned =
       [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.id.startsWith('asst-'))?.learned === true;
-    const learnNote = learnModeNote(learnMode, previousTurnLearned);
+    const learnNote = inDefense ? null : learnModeNote(learnMode, previousTurnLearned);
     setMessages((prev) => [
       ...prev,
       { id: userMsgId, role: 'user', content: prompt, timestamp: now, ...(images.length ? { images } : {}) },
@@ -388,6 +416,7 @@ export function useAgentChat({
         timestamp: now,
         ...(planMode ? { planned: true } : {}),
         ...(learnMode ? { learned: true } : {}),
+        ...(defense.state ? { defense: defense.state } : {}),
       },
     ]);
 
@@ -436,7 +465,9 @@ export function useAgentChat({
     }
 
     const notes = pendingAgentNotesRef.current.splice(0);
-    const agentPrompt = [...notes, planNote, learnNote, skillBlock, mentioned?.block, prompt].filter(Boolean).join('\n\n');
+    // If Plan mode is on right after /defense ended, end the committee role without contradicting Plan mode
+    const defenseNote = !inDefense && planMode && defense.note ? DEFENSE_ENDED_NOTE : defense.note;
+    const agentPrompt = [...notes, planNote, learnNote, defenseNote, skillBlock, mentioned?.block, prompt].filter(Boolean).join('\n\n');
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
@@ -495,7 +526,7 @@ export function useAgentChat({
 
     try {
       const res = await agent.sendMessage(
-        { text: agentPrompt, images },
+        { text: agentPrompt, images, ...(inDefense ? { readOnly: true } : {}) },
         {
           onFileCheckpoint,
           onBeforeShellCommand,
@@ -550,6 +581,7 @@ export function useAgentChat({
               }
             }),
           onAddPermissionRule,
+          onRaiseDailyBudget: onSetDailyBudget,
         },
         abortController.signal
       );
@@ -567,6 +599,8 @@ export function useAgentChat({
         durationMs: res.durationMs,
         modelUsed: settings.model,
         providerUsed: settings.provider,
+        // A mid-turn budget or step-limit stop did not finish the question/scorecard: roll back rehearsal state
+        ...(inDefense && res.stopped ? { defense: previousDefense ?? undefined } : {}),
       }));
     } catch (err: any) {
       pendingRetry = undefined;
@@ -577,6 +611,8 @@ export function useAgentChat({
           ? `\n\n*${isEn ? '(Stopped by user)' : '(หยุดการทำงานโดยผู้ใช้)'}*`
           : `\n\n**${isEn ? 'Error' : 'ข้อผิดพลาด'}:** ${err?.message || String(err)}`;
       updateAssistant((msg) => ({ ...msg, content: msg.content + note, isError: !(err instanceof AgentAbortError) }));
+      // A failed or stopped rehearsal turn does not count: the next message answers the same question again
+      if (inDefense) updateAssistant((msg) => ({ ...msg, defense: previousDefense ?? undefined }));
       // กด Stop เอง = อยู่หน้าจออยู่แล้ว ไม่ต้องแจ้ง
       if (notifyEnabled && !(err instanceof AgentAbortError)) {
         notifyIfAway(translations[settings.language].notifyErrorTitle, notificationBody(err?.message || String(err)));

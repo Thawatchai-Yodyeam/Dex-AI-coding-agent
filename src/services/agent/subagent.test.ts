@@ -174,6 +174,25 @@ describe('runSubagent', () => {
     expect((await runSubagent(empty.deps, 'x', parent, empty.parentCallbacks)).report).toContain('without writing a report');
   });
 
+  it('forwards per-step usage and stops when allowStep rejects (using stopNote)', async () => {
+    const seenUsage: number[] = [];
+    const { deps, parentCallbacks } = setup(async (ctx) => {
+      expect(await ctx.shouldContinue!(0)).toBe(true);
+      ctx.onUsage?.(usage(42));
+      expect(await ctx.shouldContinue!(1)).toBe(false);
+      return { text: ctx.stopNote?.() ?? 'fallback', usage: usage(42), stopped: true };
+    });
+    let calls = 0;
+    deps.onUsage = (u) => seenUsage.push(u.promptTokens);
+    deps.allowStep = async () => ++calls === 1;
+    deps.stopNote = () => "*(Stopped at your request: today's budget was reached.)*";
+
+    const res = await runSubagent(deps, 'x', parent, parentCallbacks);
+    expect(seenUsage).toEqual([42]);
+    expect(res.report).toContain("today's budget was reached");
+    expect(res.report).not.toContain('may be incomplete');
+  });
+
   it('lets driver errors through so the tool call fails', async () => {
     const { deps, parentCallbacks } = setup(async () => {
       throw new Error('API down');

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Folder, TerminalSquare, Eraser, Zap, ShieldCheck, AppWindow, Palette, ListChecks, GraduationCap } from 'lucide-react';
+import { Folder, TerminalSquare, Eraser, Zap, ShieldCheck, AppWindow, Palette, ListChecks, GraduationCap, Gavel } from 'lucide-react';
 import type { Translation } from '../utils/i18n';
 
 interface TopBarProps {
@@ -21,6 +21,10 @@ interface TopBarProps {
   onToggleBrowser: () => void;
   onToggleDesign: () => void;
   onClearChat: () => void;
+  /** The `/defense` rehearsal running in this chat: the question it is on, out of the total */
+  defense?: { question: number; total: number } | null;
+  /** Ends the rehearsal with a scorecard (undefined while the agent is working) */
+  onStopDefense?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -42,6 +46,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleBrowser,
   onToggleDesign,
   onClearChat,
+  defense,
+  onStopDefense,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -95,6 +101,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           <GraduationCap size={14} aria-hidden="true" />
           <span className="mode-chip-text">{t.modeLearn}</span>
         </button>
+        {defense && (
+          <button
+            type="button"
+            className="chip-btn chip-outline mode-chip is-defense"
+            onClick={onStopDefense}
+            disabled={!onStopDefense}
+            title={t.defenseChipTooltip}
+          >
+            <Gavel size={14} aria-hidden="true" />
+            <span className="mode-chip-text">
+              {t.modeDefense} · {t.defenseProgress(defense.question, defense.total)}
+            </span>
+          </button>
+        )}
         {hasMessages && (
           <button
             type="button"

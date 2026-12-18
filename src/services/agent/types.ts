@@ -31,6 +31,8 @@ export interface AgentCallbacks {
    * 'skipped' = สรุปไม่ได้/ไม่มีอะไรให้สรุป (ล้างผล tool และตัดเทิร์นเก่าแบบเดิมแทน)
    */
   onCompaction?: (phase: 'start' | 'done' | 'skipped') => void;
+  /** The user chose to raise today's budget on the budget card — the UI saves it to settings */
+  onRaiseDailyBudget?: (thb: number) => void;
 }
 
 /** ที่มาของกฎสิทธิ์ระหว่างรัน tool — กฎถาวรใน settings + กฎ "ตลอดแชทนี้" ที่อยู่ในหน่วยความจำ */
@@ -43,12 +45,16 @@ export interface AgentResponseResult {
   text: string;
   tokenUsage: TokenUsage;
   durationMs: number;
+  /** True when the turn was stopped mid-loop (step limit or daily budget) */
+  stopped?: boolean;
 }
 
 /** สิ่งที่ผู้ใช้ส่งในหนึ่งเทิร์น */
 export interface UserInput {
   text: string;
   images?: ImageAttachment[];
+  /** Block tools that would change files or state in this turn, with Plan mode's rules (a `/defense` rehearsal) */
+  readOnly?: boolean;
 }
 
 /** รูปที่มี data จริง (ข้อความที่โหลดจาก localStorage จะไม่มี data) */
@@ -60,6 +66,8 @@ export function imagesWithData(input: UserInput): Required<ImageAttachment>[] {
 export interface TurnResult {
   text: string;
   usage: TokenUsage;
+  /** True when shouldContinue returned false and closed the turn early */
+  stopped?: boolean;
 }
 
 /** รูปที่ tool ส่งกลับ (เช่น screenshot ของ browser) — base64 ไม่มี prefix */
@@ -96,8 +104,15 @@ export interface TurnContext {
   signal?: AbortSignal;
   systemPrompt: string;
   runTool: (name: string, args: Record<string, any>) => Promise<unknown>;
-  /** เรียกก่อนทุก step (เริ่ม 0) — false = ผู้ใช้ให้หยุดที่เพดาน step, driver ต้องปิดเทิร์นเอง */
-  shouldContinue?: (step: number) => Promise<boolean>;
+  /**
+   * เรียกก่อนทุก step (เริ่ม 0) — false = ผู้ใช้ให้หยุดที่เพดาน step, driver ต้องปิดเทิร์นเอง
+   * `usage` = the driver's usage so far this turn
+   */
+  shouldContinue?: (step: number, usage?: TokenUsage) => Promise<boolean>;
+  /** Called immediately after each completed model request with that step's token usage */
+  onUsage?: (stepUsage: TokenUsage) => void;
+  /** The note that closes the turn when shouldContinue returned false; undefined = the step-limit note */
+  stopNote?: () => string | undefined;
   /** ใส่ search ในตัวของค่าย (ตอนนี้มีแค่ Claude) — driver ที่ไม่รองรับไม่ต้องสนใจ */
   nativeWebSearch?: boolean;
 }
@@ -137,6 +152,7 @@ export function addUsage(total: TokenUsage, step: TokenUsage) {
   total.completionTokens += step.completionTokens;
   total.totalTokens += step.totalTokens || step.promptTokens + step.completionTokens;
   if (step.cachedTokens) total.cachedTokens = (total.cachedTokens ?? 0) + step.cachedTokens;
+  if (step.cacheWriteTokens) total.cacheWriteTokens = (total.cacheWriteTokens ?? 0) + step.cacheWriteTokens;
 }
 
 /**

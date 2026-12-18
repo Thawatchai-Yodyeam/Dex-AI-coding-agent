@@ -1,4 +1,4 @@
-import type { AppSettings, ToolCallRecord } from '../../types/agent';
+import type { AppSettings, TokenUsage, ToolCallRecord } from '../../types/agent';
 import { blockedInPlanMode } from './planMode';
 import { USE_SKILL_TOOL } from './skills';
 import type { SkillInfo } from '../tauriBridge';
@@ -118,6 +118,12 @@ export interface SubagentDeps {
   signal?: AbortSignal;
   /** ใช้ search ในตัวของค่ายเหมือนแชทหลัก */
   nativeWebSearch?: boolean;
+  /** Called immediately after each completed model request with that step's token usage */
+  onUsage?: (stepUsage: TokenUsage) => void;
+  /** Checked before each step (within SUBAGENT_MAX_STEPS) — e.g. daily budget */
+  allowStep?: () => Promise<boolean>;
+  /** Custom closing note when allowStep returns false */
+  stopNote?: () => string | undefined;
 }
 
 export interface SubagentResult {
@@ -152,6 +158,7 @@ export async function runSubagent(
     onAddPermissionRule: parentCallbacks.onAddPermissionRule,
   };
 
+  let stoppedAtStepLimit = false;
   const ctx: TurnContext = {
     settings: deps.settings,
     apiKey: deps.apiKey,
@@ -167,8 +174,16 @@ export async function runSubagent(
       }
       return deps.runTool(name, args, callbacks);
     },
-    // ไม่ถามผู้ใช้ทุก 50 step เหมือนแชทหลัก — subagent หยุดเองที่เพดานแล้วรายงานเท่าที่ได้
-    shouldContinue: async (step) => step < SUBAGENT_MAX_STEPS,
+    onUsage: deps.onUsage,
+    // ไม่ถามผู้ใช้ทุก 50 step เหมือนแชทหลัก — subagent หยุดเองที่เพดานแล้วรายงานเท่าที่ได้ (แต่ยังเคารพงบรายวัน)
+    shouldContinue: async (step) => {
+      if (step >= SUBAGENT_MAX_STEPS) {
+        stoppedAtStepLimit = true;
+        return false;
+      }
+      return deps.allowStep ? await deps.allowStep() : true;
+    },
+    stopNote: () => (stoppedAtStepLimit ? undefined : deps.stopNote?.()),
     nativeWebSearch: deps.nativeWebSearch,
   };
 

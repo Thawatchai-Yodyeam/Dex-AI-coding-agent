@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, KeyRound, SlidersHorizontal, ShieldCheck, Puzzle, ImagePlus, Ban, Brain } from 'lucide-react';
+import { X, KeyRound, SlidersHorizontal, ShieldCheck, Puzzle, ImagePlus, Ban, Brain, Wallet } from 'lucide-react';
 import { MEMORY_MAX_CHARS } from '../services/agent/memory';
 import { fileToWallpaper } from '../utils/images';
 import { WALLPAPER_PRESETS, presetValue, resolveWallpaper } from '../utils/wallpapers';
 import { McpSettings } from './McpSettings';
+import { CostSettings } from './CostSettings';
+import { CustomEndpointSettings } from './CustomEndpointSettings';
+import { SecretInput } from './SecretInput';
 import { SkillsSettings } from './SkillsSettings';
 import type { AppSettings, AIProvider, PokemonTheme, ThemePreference } from '../types/agent';
 import { PROVIDERS_CATALOG, customModelIds, findModel } from '../types/agent';
@@ -12,7 +15,7 @@ import { tauriBridge } from '../services/tauriBridge';
 import { translations } from '../utils/i18n';
 import { PermissionRulesEditor } from './PermissionRulesEditor';
 
-export type SettingsTab = 'general' | 'keys' | 'permissions' | 'memory' | 'extensions';
+export type SettingsTab = 'general' | 'keys' | 'permissions' | 'memory' | 'extensions' | 'costs';
 
 /** memory หนึ่งขอบเขตในฟอร์ม: ค่าที่โหลดมา (เทียบว่าแก้ไหม) + ที่กำลังแก้ */
 interface MemoryDraft {
@@ -34,7 +37,9 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, settings, onSave, initialTab }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [tab, setTab] = useState<Tab>('general');
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'general');
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  const [openVersion, setOpenVersion] = useState(0);
   const [saved, setSaved] = useState(false);
   const [wallpaperError, setWallpaperError] = useState(false);
   // key ของ search API ไม่อยู่ใน settings — พิมพ์แล้วบันทึกลง Credential Manager ตรง ๆ ตอนกดบันทึก
@@ -46,8 +51,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
   const dialogRef = useRef<HTMLDivElement>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
-  // รีเซ็ตฟอร์มเมื่อเปิดใหม่เท่านั้น (เดิมรีเซ็ตทุกครั้งที่ settings เปลี่ยน ทำให้สิ่งที่พิมพ์ค้างหาย)
-  useEffect(() => {
+  // รีเซ็ตฟอร์มทันทีตอนเปิดใหม่ (ก่อน CostSettings mount ด้วย draft เก่า) และไม่ล้างเมื่อ settings เปลี่ยนระหว่างเปิดอยู่
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
     if (isOpen) {
       setDraft(settings);
       setSaved(false);
@@ -55,15 +61,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
       setSearchKey('');
       setUserMemory(EMPTY_MEMORY);
       setProjectMemory(EMPTY_MEMORY);
-      const toDraft = (m: { path: string; content: string }): MemoryDraft => ({ path: m.path, loaded: m.content, value: m.content });
-      tauriBridge.readMemory('user').then((m) => setUserMemory(toDraft(m))).catch(() => {});
-      if (settings.cwd) tauriBridge.readMemory('project', settings.cwd).then((m) => setProjectMemory(toDraft(m))).catch(() => {});
-      tauriBridge
-        .webSearchKeyStatus()
-        .then(setSearchKeyStatus)
-        .catch(() => setSearchKeyStatus({}));
       if (initialTab) setTab(initialTab);
+      setOpenVersion((v) => v + 1);
     }
+  }
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const toDraft = (m: { path: string; content: string }): MemoryDraft => ({ path: m.path, loaded: m.content, value: m.content });
+    tauriBridge.readMemory('user').then((m) => !cancelled && setUserMemory(toDraft(m))).catch(() => {});
+    if (settings.cwd) tauriBridge.readMemory('project', settings.cwd).then((m) => !cancelled && setProjectMemory(toDraft(m))).catch(() => {});
+    tauriBridge
+      .webSearchKeyStatus()
+      .then((s) => !cancelled && setSearchKeyStatus(s))
+      .catch(() => !cancelled && setSearchKeyStatus({}));
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -142,6 +157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
     { id: 'permissions', label: t.tabPermissions, icon: <ShieldCheck size={16} aria-hidden="true" /> },
     { id: 'memory', label: t.tabMemory, icon: <Brain size={16} aria-hidden="true" /> },
     { id: 'extensions', label: t.tabExtensions, icon: <Puzzle size={16} aria-hidden="true" /> },
+    { id: 'costs', label: t.tabCosts, icon: <Wallet size={16} aria-hidden="true" /> },
   ];
 
   return (
@@ -401,57 +417,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                     <label htmlFor={`key-${p.id}`} className="field-label">
                       {p.name}
                     </label>
-                    <input
+                    <SecretInput
                       id={`key-${p.id}`}
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="input input-mono"
                       placeholder={t.apiKeyPlaceholder(p.badge)}
                       value={draft.apiKeys[p.id] ?? ''}
-                      onChange={(e) => setKey(p.id, e.target.value)}
+                      onChange={(value) => setKey(p.id, value)}
+                      showLabel={t.showApiKey}
+                      hideLabel={t.hideApiKey}
                     />
                   </div>
                 ))}
 
-                <fieldset className="field custom-endpoint">
-                  <legend className="field-label">{t.customEndpointTitle}</legend>
-                  <p className="field-hint">{t.customEndpointHint}</p>
-                  <label htmlFor="custom-url" className="field-sublabel">
-                    Base URL
-                  </label>
-                  <input
-                    id="custom-url"
-                    className="input input-mono"
-                    spellCheck={false}
-                    placeholder="http://localhost:11434/v1"
-                    value={draft.customBaseUrl ?? ''}
-                    onChange={(e) => patch({ customBaseUrl: e.target.value })}
-                  />
-                  <label htmlFor="custom-models" className="field-sublabel">
-                    {t.customModelsLabel}
-                  </label>
-                  <input
-                    id="custom-models"
-                    className="input input-mono"
-                    spellCheck={false}
-                    placeholder="llama3.3, qwen3:32b"
-                    value={draft.customModels ?? ''}
-                    onChange={(e) => patch({ customModels: e.target.value })}
-                  />
-                  <label htmlFor="key-custom" className="field-sublabel">
-                    {t.customKeyLabel}
-                  </label>
-                  <input
-                    id="key-custom"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="input input-mono"
-                    value={draft.apiKeys.custom ?? ''}
-                    onChange={(e) => setKey('custom', e.target.value)}
-                  />
-                </fieldset>
+                <CustomEndpointSettings
+                  draft={draft}
+                  patch={patch}
+                  setCustomKey={(value) => setKey('custom', value)}
+                  t={t}
+                />
 
                 <fieldset className="field custom-endpoint">
                   <legend className="field-label">{t.webSearchTitle}</legend>
@@ -477,15 +459,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                       <label htmlFor="search-key" className="field-sublabel">
                         {t.webSearchKeyLabel(searchProvider === 'brave' ? 'Brave' : 'Tavily')}
                       </label>
-                      <input
+                      <SecretInput
+                        key={searchProvider}
                         id="search-key"
-                        type="password"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="input input-mono"
                         placeholder={searchKeyStatus[searchProvider] ? t.webSearchKeySaved : t.webSearchKeyMissing}
                         value={searchKey}
-                        onChange={(e) => setSearchKey(e.target.value)}
+                        onChange={setSearchKey}
+                        showLabel={t.showApiKey}
+                        hideLabel={t.hideApiKey}
                       />
                       {searchKeyStatus[searchProvider] && !searchKey && (
                         <button type="button" className="btn btn-secondary btn-sm" onClick={removeSearchKey}>
@@ -574,6 +555,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, s
                 />
               </>
             )}
+
+            {tab === 'costs' && <CostSettings key={openVersion} draft={draft} patch={patch} t={t} />}
 
             {tab === 'extensions' && (
               <>

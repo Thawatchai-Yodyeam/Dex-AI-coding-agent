@@ -19,6 +19,17 @@ export interface TokenUsage {
   totalTokens: number;
   /** ส่วนของ promptTokens ที่อ่านจาก prompt cache (คิดราคาถูกกว่ามาก) — session เก่าไม่มีฟิลด์นี้ */
   cachedTokens?: number;
+  /** Part of promptTokens written to the prompt cache (Anthropic charges 1.25x input for these) */
+  cacheWriteTokens?: number;
+}
+
+/** The user's own price for a model, in USD per 1M tokens (Settings → Costs) */
+export interface PriceOverride {
+  model: string;
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
 }
 
 export interface ProviderModel {
@@ -113,11 +124,11 @@ export const PROVIDERS_CATALOG: ProviderInfo[] = [
   },
 ];
 
-/** endpoint ที่ผู้ใช้ตั้งเองไม่รู้ว่ารองรับพารามิเตอร์ระดับการคิดหรือไม่ จึงไม่ส่ง */
-const CUSTOM_EFFORTS: ReasoningEffort[] = ['none'];
+/** OpenAI-compatible custom endpoint (llama-server, vLLM, OpenRouter ฯลฯ) — ปรับระดับการคิดแบบเดียวกับ OpenAI */
+const CUSTOM_EFFORTS: ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh'];
 
 function customModel(id: string): ProviderModel {
-  return { id, name: id, efforts: CUSTOM_EFFORTS, defaultEffort: 'none' };
+  return { id, name: id, efforts: CUSTOM_EFFORTS, defaultEffort: 'medium' };
 }
 
 /** โมเดลของ custom endpoint จาก settings (คั่นด้วย , หรือขึ้นบรรทัดใหม่) */
@@ -196,10 +207,24 @@ export interface ChatMessage {
   planned?: boolean;
   /** This answer was written in Learn mode (the agent teaches and may leave TODO(you) pieces for the user) */
   learned?: boolean;
+  /** This answer is part of a project defense rehearsal (`/defense`); the latest one holds the rehearsal's state */
+  defense?: DefenseTurn;
   /** เทิร์นนี้ให้โมเดลสรุปบทสนทนาเก่าก่อนตอบ ('running' = กำลังสรุป) */
   compaction?: 'running' | 'done';
   /** API ล้มชั่วคราวและกำลังรอลองใหม่ (มีเฉพาะระหว่างสตรีม) */
   retry?: { attempt: number; maxAttempts: number; reason: string };
+}
+
+/** Where a `/defense` rehearsal stands after one answer of the agent (see services/agent/defense.ts) */
+export interface DefenseTurn {
+  /** Questions in the rehearsal */
+  total: number;
+  /** Answers the user has given so far (0 on the turn that starts the rehearsal) */
+  answered: number;
+  /** This answer is the scorecard: the rehearsal is over */
+  ended?: boolean;
+  /** The user ended it early with `/defense stop` */
+  stopped?: boolean;
 }
 
 export interface TurnCheckpointInfo {
@@ -249,6 +274,12 @@ export interface AppSettings {
   planMode?: boolean;
   /** Learn mode: the agent explains its changes and leaves small pieces for the user to write, then reviews them */
   learnMode?: boolean;
+  /** Baht per US dollar for cost estimates (undefined = DEFAULT_USD_TO_THB) */
+  usdToThb?: number;
+  /** The user's prices, which win over the built-in table */
+  priceOverrides?: PriceOverride[];
+  /** Daily budget in baht: the agent stops and asks once today's estimated spend reaches it (undefined = none) */
+  dailyBudgetThb?: number;
   /** search API ของ tool web_search (key อยู่ใน Credential Manager ไม่อยู่ใน settings) — ไม่มี/off = ไม่มี tool นี้ */
   webSearchProvider?: 'off' | 'brave' | 'tavily';
   /** ใช้ search ในตัวของ Claude (server tool, คิดเงินผ่านบัญชี Anthropic) แทน web_search ของ Dex */
@@ -303,7 +334,8 @@ export type ApprovalReason =
   | 'mcp_tool'
   | 'web_fetch'
   | 'browser_open'
-  | 'browser_script';
+  | 'browser_script'
+  | 'daily_budget';
 
 /** ผลการกดอนุมัติ: ครั้งนี้ / ตลอดแชทนี้ / บันทึกเป็นกฎถาวร */
 export type ApprovalDecision = 'reject' | 'once' | 'session' | 'always';

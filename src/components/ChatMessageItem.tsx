@@ -31,8 +31,12 @@ import {
   Bot,
   Brain,
   GraduationCap,
+  Gavel,
+  Wallet,
 } from 'lucide-react';
 import { designCanvas } from '../services/design/canvas';
+import { formatThb, type PricingSettings } from '../services/pricing';
+import { MessageCost } from './MessageCost';
 import type { ApprovalDecision, ChatMessage, ToolCallRecord } from '../types/agent';
 import type { Translation } from '../utils/i18n';
 import { buildMessageSegments } from '../utils/messageSegments';
@@ -56,6 +60,8 @@ interface ChatMessageItemProps {
   onApprovePlan?: () => void;
   /** Only on the latest Learn mode answer that left TODO(you) pieces, while Learn mode is on */
   onCheckLearnWork?: () => void;
+  /** Exchange rate and price overrides — shows each answer's estimated cost (keep the object stable for memo) */
+  pricing?: PricingSettings;
 }
 
 /** ข้อความผู้ใช้ที่กำลังแก้ — Enter ส่ง, Shift+Enter ขึ้นบรรทัด, Esc ยกเลิก */
@@ -219,6 +225,7 @@ const TOOL_ICONS: Record<string, React.ComponentType<{ size?: number; 'aria-hidd
   subagent: Bot,
   web_search: Search,
   memory: Brain,
+  budget_check: Wallet,
 };
 
 /** action ของ tool design ที่มีหน้าให้เปิดดู */
@@ -242,15 +249,18 @@ const ToolCard: React.FC<{
   const pending = tool.status === 'pending_approval';
   const background = tool.args.run_in_background === true || tool.args.run_in_background === 'true';
   const isContinue = tool.name === 'continue_turn';
+  const isBudget = tool.name === 'budget_check';
   const todos: { content: string; status: string }[] =
     tool.name === 'update_todos' && Array.isArray(tool.args.todos) ? tool.args.todos : [];
   const summary =
     tool.name === 'continue_turn'
       ? t.stepsSoFar(Number(tool.args.steps) || 0)
+      : isBudget
+        ? t.budgetSummary(formatThb(Number(tool.args.spent_thb) || 0), formatThb(Number(tool.args.budget_thb) || 0))
       : isMcp
         ? JSON.stringify(tool.args).slice(0, 160)
         : tool.name === 'browser'
-          ? [tool.args.action, tool.args.url ?? tool.args.ref ?? tool.args.key ?? tool.args.expression ?? tool.args.text]
+          ? [tool.args.action, tool.args.url ?? tool.args.name ?? tool.args.ref ?? tool.args.key ?? tool.args.expression ?? tool.args.text]
               .filter(Boolean)
               .join(' ')
               .slice(0, 160)
@@ -332,7 +342,7 @@ const ToolCard: React.FC<{
           aria-pressed={previewLarge}
           title={previewLarge ? t.previewShrink : t.previewEnlarge}
         >
-          <img src={`data:${tool.preview.mediaType};base64,${tool.preview.data}`} alt={t.toolPreviewAlt} />
+          <img src={`data:${tool.preview.mediaType};base64,${tool.preview.data}`} alt={tool.name === 'browser' ? t.visualCheckAlt : t.toolPreviewAlt} />
         </button>
       )}
 
@@ -407,8 +417,13 @@ const ToolCard: React.FC<{
           </div>
           <div className="approval-actions">
             <button type="button" className="btn btn-secondary" onClick={onReject}>
-              {isContinue ? t.stopHereBtn : t.rejectBtn}
+              {isContinue || isBudget ? t.stopHereBtn : t.rejectBtn}
             </button>
+            {isBudget && Number(tool.args.raise_to_thb) > 0 && (
+              <button type="button" className="btn btn-secondary" onClick={() => onApprove?.('always')}>
+                {t.budgetRaiseBtn(formatThb(Number(tool.args.raise_to_thb)))}
+              </button>
+            )}
             {tool.suggestedRule && (
               <>
                 <button type="button" className="btn btn-secondary" onClick={() => onApprove?.('session')}>
@@ -420,7 +435,7 @@ const ToolCard: React.FC<{
               </>
             )}
             <button type="button" className="btn btn-primary" onClick={() => onApprove?.('once')} autoFocus>
-              {isContinue ? t.continueBtn : tool.suggestedRule ? t.approveOnceBtn : t.approveBtn}
+              {isContinue ? t.continueBtn : isBudget ? t.budgetContinueBtn : tool.suggestedRule ? t.approveOnceBtn : t.approveBtn}
             </button>
           </div>
         </div>
@@ -523,6 +538,7 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
   onEditUser,
   onApprovePlan,
   onCheckLearnWork,
+  pricing,
 }) => {
   const [copied, copy] = useCopy();
   const [editing, setEditing] = useState(false);
@@ -731,6 +747,12 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
               {t.modeLearn}
             </span>
           )}
+          {message.defense && (
+            <span className="checkpoint-chip" title={t.defenseHint}>
+              <Gavel size={13} aria-hidden="true" />
+              {t.modeDefense}
+            </span>
+          )}
           {message.compaction === 'done' && (
             <span className="checkpoint-chip" title={t.compactedHint}>
               <FoldVertical size={13} aria-hidden="true" />
@@ -750,6 +772,9 @@ const ChatMessageItemImpl: React.FC<ChatMessageItemProps> = ({
             >
               {message.tokenUsage.totalTokens.toLocaleString()} {t.tokens}
             </span>
+          )}
+          {message.tokenUsage && message.tokenUsage.totalTokens > 0 && pricing && (
+            <MessageCost usage={message.tokenUsage} model={message.modelUsed} pricing={pricing} t={t} />
           )}
           {!!message.durationMs && <span>{(message.durationMs / 1000).toFixed(1)}s</span>}
         </div>

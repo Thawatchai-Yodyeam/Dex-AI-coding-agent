@@ -52,14 +52,14 @@ export async function compareDesignWithApp(
   return { device: options.device, viewport, design, app, diff, image };
 }
 
-interface DecodedImage {
+export interface DecodedImage {
   bitmap: ImageBitmap;
   width: number;
   height: number;
   data: Uint8ClampedArray;
 }
 
-async function decodePng(base64: string): Promise<DecodedImage> {
+export async function decodePng(base64: string): Promise<DecodedImage> {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -70,14 +70,21 @@ async function decodePng(base64: string): Promise<DecodedImage> {
 }
 
 /** The top-left width x height of an image, as a tightly packed RGBA buffer */
-function cropRgba(image: DecodedImage, width: number, height: number): Uint8ClampedArray {
+export function cropRgba(image: DecodedImage, width: number, height: number): Uint8ClampedArray {
   if (image.width === width && image.height === height) return image.data;
   const out = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) out.set(image.data.subarray(y * image.width * 4, (y * image.width + width) * 4), y * width * 4);
   return out;
 }
 
-async function drawComparison(design: ImageBitmap, app: ImageBitmap, diff: PixelDiff, mask: Uint8Array): Promise<string> {
+/** `labels` name the left and right images, e.g. Before and After for a visual check */
+export async function drawComparison(
+  design: ImageBitmap,
+  app: ImageBitmap,
+  diff: PixelDiff,
+  mask: Uint8Array,
+  labels: [string, string] = ['Design', 'App']
+): Promise<string> {
   const fullWidth = design.width + GAP + app.width;
   const contentHeight = Math.max(design.height, app.height);
   // The labels must stay readable after scaling down, so their strip grows as the scale shrinks
@@ -96,8 +103,8 @@ async function drawComparison(design: ImageBitmap, app: ImageBitmap, diff: Pixel
   ctx.fillStyle = '#111827';
   ctx.font = `600 ${Math.round(labelHeight * 0.55)}px sans-serif`;
   ctx.textBaseline = 'middle';
-  ctx.fillText('Design', labelHeight * 0.3, labelHeight / 2);
-  ctx.fillText('App', appX + labelHeight * 0.3, labelHeight / 2);
+  ctx.fillText(labels[0], labelHeight * 0.3, labelHeight / 2);
+  ctx.fillText(labels[1], appX + labelHeight * 0.3, labelHeight / 2);
   ctx.drawImage(design, 0, labelHeight);
   ctx.drawImage(app, appX, labelHeight);
 

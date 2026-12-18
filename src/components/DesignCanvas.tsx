@@ -5,6 +5,7 @@ import {
   Columns3,
   Download,
   ExternalLink,
+  FileDown,
   History,
   MessageSquarePlus,
   Monitor,
@@ -34,7 +35,7 @@ export const DesignToolbar: React.FC<{
   onBuild: (prompt: string) => boolean;
   agentRunning: boolean;
 }> = ({ state, t, onStartDesign, onBuild, agentRunning }) => {
-  const { project, versions, viewing, device, url, commenting, compare } = state;
+  const { project, versions, viewing, device, url, commenting, compare, exportingPdf } = state;
   if (!project) {
     return (
       <div className="browser-toolbar design-toolbar">
@@ -85,7 +86,7 @@ export const DesignToolbar: React.FC<{
         type="button"
         className={`icon-btn icon-btn-sm ${commenting ? 'is-active' : ''}`}
         onClick={() => designCanvas.setCommenting(!commenting)}
-        disabled={!url || viewing !== null || compare}
+        disabled={!url || viewing !== null || compare || exportingPdf}
         aria-pressed={commenting}
         aria-label={t.designCommentMode}
         title={t.designCommentMode}
@@ -124,6 +125,16 @@ export const DesignToolbar: React.FC<{
       </button>
       <button type="button" className="icon-btn icon-btn-sm" onClick={() => void designCanvas.exportProject()} aria-label={t.designExport} title={t.designExport}>
         <Download size={15} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="icon-btn icon-btn-sm"
+        onClick={() => void designCanvas.exportPdf()}
+        disabled={!url || compare || agentRunning || exportingPdf}
+        aria-label={t.designExportPdf}
+        title={t.designExportPdfHint}
+      >
+        <FileDown size={15} aria-hidden="true" />
       </button>
       <button
         type="button"

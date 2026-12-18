@@ -175,11 +175,11 @@ export async function runAnthropicTurn(ctx: TurnContext, input: UserInput): Prom
   // วนจนโมเดลตอบจบเอง — ผู้ใช้หยุดได้ด้วยปุ่ม Stop (abort signal) และถูกถามทุก STEPS_PER_CONFIRM step
   for (let step = 0; ; step++) {
     throwIfAborted(signal);
-    if (ctx.shouldContinue && !(await ctx.shouldContinue(step))) {
-      const note = stepLimitNote(settings.language, step);
+    if (ctx.shouldContinue && !(await ctx.shouldContinue(step, usage))) {
+      const note = ctx.stopNote?.() ?? stepLimitNote(settings.language, step);
       // ปิดเทิร์นด้วยข้อความ assistant ให้ลำดับ role ถูกต้องสำหรับเทิร์นถัดไป
       history.push({ role: 'assistant', content: [{ type: 'text', text: note }] });
-      return { text: appendStepText(fullText, note, false), usage };
+      return { text: appendStepText(fullText, note, false), usage, stopped: true };
     }
     // tool loop ยาว ๆ (อ่านไฟล์หลายสิบไฟล์) ทำให้ประวัติโตเกิน context ได้ภายในเทิร์นเดียว
     trimToolResults(history, 'anthropic');
@@ -216,6 +216,7 @@ export async function runAnthropicTurn(ctx: TurnContext, input: UserInput): Prom
         let stopReason: string | null = null;
         let input = 0;
         let cached = 0;
+        let written = 0;
         let output = 0;
         let stepHasText = false;
 
@@ -234,7 +235,8 @@ export async function runAnthropicTurn(ctx: TurnContext, input: UserInput): Prom
             case 'message_start': {
               const u = ev.message?.usage ?? {};
               cached = u.cache_read_input_tokens ?? 0;
-              input = (u.input_tokens ?? 0) + cached + (u.cache_creation_input_tokens ?? 0);
+              written = u.cache_creation_input_tokens ?? 0;
+              input = (u.input_tokens ?? 0) + cached + written;
               break;
             }
             case 'message_delta':
@@ -281,17 +283,20 @@ export async function runAnthropicTurn(ctx: TurnContext, input: UserInput): Prom
             }
           }
         }
-        return { blocks, stopReason, input, cached, output };
+        return { blocks, stopReason, input, cached, written, output };
       },
       { signal, onRetry: callbacks.onRetry }
     );
     const { blocks, stopReason } = streamed;
-    addUsage(usage, {
+    const stepUsage = {
       promptTokens: streamed.input,
       completionTokens: streamed.output,
-      totalTokens: 0,
+      totalTokens: streamed.input + streamed.output,
       cachedTokens: streamed.cached,
-    });
+      cacheWriteTokens: streamed.written,
+    };
+    addUsage(usage, stepUsage);
+    ctx.onUsage?.(stepUsage);
 
     // แปลง tool_use input จาก JSON ที่สตรีมมา; JSON เสีย (โดนตัดเพราะ max_tokens) → ทำเครื่องหมายไว้ไม่รัน
     const invalidToolIds = new Set<string>();

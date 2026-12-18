@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { BrowserPane } from './components/BrowserPane';
 import { ChatHistorySidebar } from './components/ChatHistorySidebar';
 import { ChatMessageItem } from './components/ChatMessageItem';
@@ -23,6 +23,7 @@ import { useResizablePanel } from './hooks/useResizablePanel';
 import { useChatSessions } from './hooks/useChatSessions';
 import { useAgentChat, type UseAgentChatReturn } from './hooks/useAgentChat';
 import { leftLearnTodos } from './services/agent/learnMode';
+import { DEFENSE_COMMAND, currentDefense, defenseQuestionNumber } from './services/agent/defense';
 import './App.css';
 
 const MAX_TERMINAL_LINES = 1000;
@@ -91,8 +92,14 @@ function AppShell({ stored }: { stored: StoredSessions }) {
       setSettings((prev) => ({ ...prev, permissionRules: [...(prev.permissionRules ?? []), rule] })),
     onSetPlanMode: (on) => setSettings((prev) => ({ ...prev, planMode: on })),
     onSetLearnMode: (on) => setSettings((prev) => ({ ...prev, learnMode: on })),
+    onSetDailyBudget: (thb) => setSettings((prev) => ({ ...prev, dailyBudgetThb: thb })),
   });
   chatRef.current = chat;
+  // Stable while the prices don't change, so memoized messages don't re-render
+  const pricing = useMemo(
+    () => ({ usdToThb: settings.usdToThb, priceOverrides: settings.priceOverrides }),
+    [settings.usdToThb, settings.priceOverrides]
+  );
 
   const { setActiveCommandId, removeBackgroundCommand } = chat;
 
@@ -156,6 +163,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
       ? lastMessageId
       : undefined;
   const checkLearnWork = () => void chat.handleSendMessage(t.learnCheckMessage);
+  const activeDefense = currentDefense(messages);
 
   const composer = (empty: boolean) => (
     <Composer
@@ -178,6 +186,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
       showTokens={!empty}
       images={chat.attachedImages}
       onImagesChange={chat.setAttachedImages}
+      messages={sessions.messages}
     />
   );
 
@@ -268,6 +277,10 @@ function AppShell({ stored }: { stored: StoredSessions }) {
             else void designCanvas.show();
           }}
           onClearChat={sessions.handleClearChat}
+          defense={
+            activeDefense && !customizing ? { question: defenseQuestionNumber(activeDefense), total: activeDefense.total } : null
+          }
+          onStopDefense={chat.isRunning ? undefined : () => void chat.handleSendMessage(`${DEFENSE_COMMAND} stop`)}
         />
 
         {sessions.saveError && (
@@ -330,6 +343,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
                         ? checkLearnWork
                         : undefined
                     }
+                    pricing={pricing}
                   />
                 ))}
               </div>

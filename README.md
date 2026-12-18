@@ -36,11 +36,14 @@ Works with many providers (Claude · GPT · Gemini · DeepSeek · Qwen · Ollama
 | 🔎 **Web search** | The agent can search the web with a Brave or Tavily key you add, with any model. Claude can use its own built-in search instead. |
 | 🌐 **Reads web pages** | The `web_fetch` tool reads docs, changelogs and issues (HTML is converted to text and split into pages). It asks before each new domain. |
 | 🧭 **In-app browser** | A pane on the right (🗔 button, top right) lets the agent open your dev server and test it: read the page outline, click, type, press keys, check the console and errors, and take screenshots for models that can see images. You can use the URL bar yourself too. |
-| 🎨 **Dex Design** | Ask for a website, app screen or prototype in chat and see it on a canvas beside the conversation. Switch between desktop, tablet and mobile, click part of the page to comment on it, compare options side by side, go back to old versions and export as HTML. The agent can open the page to check its own work. |
+| 🔍 **Visual regression check** | Before the agent changes your UI it captures the pages it will touch, and afterwards it compares them pixel by pixel, so it notices when fixing a button also moved the header. You see the before/after image in the chat. |
+| 🎨 **Dex Design** | Ask for a website, app screen or prototype in chat and see it on a canvas beside the conversation. Switch between desktop, tablet and mobile, click part of the page to comment on it, compare options side by side, go back to old versions and export as HTML or PDF. The agent can open the page to check its own work. |
 | 🧩 **Design → real code** | Press **Build in project** on a design and Dex builds it into your app with your own framework, then compares the app with the design pixel by pixel at the same screen size and fixes what differs. You see the comparison in the chat. |
 | 📄 **Word documents** | The `docx` tool reads, edits and creates `.docx` files through the built-in G-docx editor, keeping the formatting it does not touch, and can add pictures, numbered captions, page breaks and tables of contents. |
 | 📚 **Project reports** | Type `/report` and Dex writes a report about your project as a Word file: a Thai academic template (TH Sarabun New, five chapters, table of contents, list of figures) with screenshots of your app and only facts the code and tests support. |
+| 🎤 **Presentation slides** | Type `/slides` and Dex makes a 16:9 slide deck about your project in Dex Design (Thai fonts, real screenshots, the usual outline for a project presentation) and exports it as a PDF, one page per slide. |
 | 🎓 **Learn mode** | Press **Learn** (top right) or type `/learn`, and the agent explains every change at your level and leaves small, important parts as `TODO(you)` for you to write, then reviews them like a mentor. |
+| 🧑‍⚖️ **Defense rehearsal** | Type `/defense` and the agent plays your project committee: it reads your code, asks one question at a time about your design, functions, edge cases and tests, judges each answer, and ends with a scorecard and what to review. |
 | 🧠 **Memory across chats** | The agent notes your preferences and lasting project facts with its `memory` tool, and every new chat starts with them. See and edit them in ⚙️ Settings → Memory. |
 | 📋 **Project instructions** | Put a `DEX.md` or `AGENTS.md` in the project root and the agent follows it every turn. |
 | 🖼️ **Image attachments** | Paste with `Ctrl+V`, drag a file in, or use the attach button. Large images are resized automatically. |
@@ -48,6 +51,7 @@ Works with many providers (Claude · GPT · Gemini · DeepSeek · Qwen · Ollama
 | 📋 **Plan mode** | Press **Plan** (top right) or type `/plan`, and the agent reads the code and proposes a plan without changing anything. Approve it with one click to start. |
 | 🔐 **Asks before anything risky** | Auto-Pilot and Supervised modes, your own allow/deny rules, protection for secret files like `.env`, and API keys stored in Windows Credential Manager. |
 | 💰 **Economical and resilient** | Claude prompt caching, automatic retries when an API is briefly down, summaries of old conversation when context runs low (recent turns stay whole), and a check-in every 50 steps. |
+| 🪙 **Costs in baht** | Each answer, each chat and each day shows its estimated cost in baht. Set a daily budget, and Dex stops and asks before going over it. |
 | 🔔 **Notifications** | Windows notifications when work finishes or needs approval while you are in another window. |
 | 💻 **Built-in terminal** | Watch command output live and stop commands that hang. |
 | 🎨 **Pokémon themes** | Light, dark or system, plus Pikachu, Poké Ball, Squirtle, Bulbasaur and Gengar. |
@@ -100,6 +104,9 @@ DASHSCOPE_API_KEY=...       # Qwen (or QWEN_API_KEY)
 | `/plan` | Turns Plan mode on or off |
 | `/learn` | Turns Learn mode on or off |
 | `/report details` | Writes a project report (.docx) about this workspace; anything after `/report` is passed on, e.g. `/report for the CS362 final, two authors` |
+| `/slides details` | Makes presentation slides about this workspace and exports them as a PDF; anything after `/slides` is passed on, e.g. `/slides 10 minutes, two presenters` |
+| `/defense details` | Starts a project defense rehearsal: the agent plays the committee and asks about your code, e.g. `/defense 10 questions on the backend` |
+| `/defense stop` | Ends the rehearsal early with a scorecard |
 | `/clear` | Clears this conversation |
 | `/skill-name message` | Uses that skill for this request right away |
 | `@path` | Attaches a workspace file's contents to your message (type `@` and pick from the list; secret files and files under a deny rule are not attached) |
@@ -195,11 +202,27 @@ When a question means reading many files, such as mapping how a feature works ac
 - Several subagent calls in one step run in parallel. Each stops after 40 steps and reports what it found so far.
 - Its tokens are counted in the turn's total. Subagents work in Plan mode too, since they change nothing.
 
+### Costs and the daily budget
+
+Dex estimates what each request costs from its token counts and the model's price per million tokens, then converts it to baht.
+
+- **Where you see it:** the cost of each answer is next to its token count. The token chip under the chat box adds the cost of the whole chat. Its popover shows that and today's total for all chats, plus your budget if you set one.
+- **Prices:** Dex knows the list prices of the Claude models: input, output, cache reads and cache writes. Each part is priced separately, so prompt caching is counted. Other providers' prices change often, so Dex has none built in and shows "price unknown" for them. Add any model's price, in US dollars per million tokens, in ⚙️ Settings → **Costs**. Prices you add replace the built-in ones. A model ID is matched however an endpoint writes it, so `anthropic/claude-opus-5.5` on OpenRouter uses the `claude-opus-5-5` price.
+- **Exchange rate:** the default is 33 baht per dollar, an estimate. Set the rate your card uses in Settings → Costs.
+- **Daily budget:** set a limit in baht in Settings → Costs. Before every model request, Dex checks today's spend, which resets at local midnight. If the spend has reached the limit, Dex pauses and asks. You can finish the current request, raise the limit to the amount on the button, or stop. It never cuts off an answer that is already streaming. A turn that starts over the limit asks before it sends anything.
+- Every figure is an estimate, not your bill. A few things are not counted:
+  - requests to models without a price;
+  - Claude's built-in web search, which Anthropic charges per search;
+  - Claude Haiku 5.5's higher rate for prompts over 100K tokens;
+  - the last request of a turn that failed with an error.
+
+  Check each provider's billing page for what you actually pay.
+
 ### Plan mode
 
 Turn it on with the **Plan** button at the top right or by typing `/plan`. The setting is remembered until you turn it off.
 
-- The agent can read files, search, fetch web pages, look at pages in the browser pane and run read-only shell commands such as `git status`. Everything that would change something is refused before it runs and the agent is told why: writing or editing files, shell commands that are not read-only (even with an allow rule), background commands, clicking or typing in the browser, saving screenshots to files, creating or saving Word documents, writing designs, and MCP tools that do not declare `readOnlyHint`.
+- The agent can read files, search, fetch web pages, look at pages in the browser pane and run read-only shell commands such as `git status`. Everything that would change something is refused before it runs and the agent is told why: writing or editing files, shell commands that are not read-only (even with an allow rule), background commands, clicking or typing in the browser, saving screenshots to files, creating or saving Word documents, writing designs or exporting them as PDF, and MCP tools that do not declare `readOnlyHint`.
 - Each turn reminds the agent to reply with a plan: what it will change and where, in what order, how it will check the result, and what it is unsure about.
 - Under the latest plan, press **Approve plan and start**. This turns Plan mode off and tells the agent to carry out the plan. To change the plan instead, just type what you want; the agent stays in Plan mode.
 - Turning Plan mode on in the middle of a turn takes effect from the next tool the agent calls. Answers written in Plan mode are marked **Plan**.
@@ -213,6 +236,17 @@ Turn it on with the **Learn** button at the top right or by typing `/learn`. It 
 - It does the routine parts itself (setup, boilerplate, wiring) and leaves one to three small, meaningful pieces for you, each marked in the code with a `TODO(you):` comment that says what to write and gives a hint. It never leaves security-sensitive or destructive parts to you.
 - Under an answer that left `TODO(you)` pieces, press **I'm done, check my work**. The agent reads your code, runs it or the tests when practical, explains what is right and what is not, gives hints rather than full answers, and ends with one short question to check you understood.
 - Like Plan mode, it is a note sent with each message, so turning it on or off keeps Claude's prompt cache. Answers written in it are marked **Learn**. It works together with Plan mode.
+
+### Defense rehearsal
+
+Type `/defense`, or press **Rehearse your project defense** on the start screen, to practise for a project or thesis defense. The agent plays the committee (in Thai when the interface is Thai) and asks about your own project, not textbook questions.
+
+- Add details after the command, such as the course, what to focus on, or how many questions: `/defense 10 ข้อ เน้น backend` or `/defense 5 questions on the API`. Without a number it asks 8 (3 to 20 are allowed).
+- First it reads the project: the README, the structure, the key files and the tests, and a report in `docs/report/` if `/report` wrote one. Then it asks one question per message and waits for your answer.
+- The questions cover why you designed it this way, explaining a specific function (with file and line), edge cases and testing, limitations and future work, and security or performance where they matter.
+- After each answer it gives a short verdict (good, partly, or missing the point) and what a strong answer would add, then asks the next question. A vague answer gets a follow-up on the same point, which counts as a question. It does not give the full answer before you try.
+- After the last answer, or when you type `/defense stop` or press the **Defense** chip at the top right, it ends with a scorecard: a score out of 10 per area, strengths, weak spots, and the files and topics to review.
+- The rehearsal belongs to the chat it started in. During it the agent cannot change files (the same rules as Plan mode), and Plan and Learn mode are paused. Answers written in it are marked **Defense**.
 
 ### Undoing file edits
 
@@ -234,11 +268,21 @@ Type something like "design a landing page for a coffee shop" in chat, or press 
 - Projects live in `.dex/designs/<name>/` in the workspace as plain HTML, CSS and JS, so you can open, edit and commit them like any other files.
 - Each agent write becomes one version. The latest 30 are kept in `.versions/`, which stays out of git. View an old version from the toolbar and press **Use this version** to bring it back as a new version, so nothing is lost.
 - The download button copies the design files to a folder you choose, without overwriting anything.
+- **Export PDF:** the button next to it saves the open page as a PDF in `docs/slides/` of the workspace (`<project>.pdf`, or `<project>-2.pdf` and so on, so nothing is replaced). A slide deck gives one page per slide; any other page prints on A4. The agent does the same with `design export_pdf {project, page, path}`, which follows your edit rules and asks first in Supervised mode.
 - **Comment on the page:** press the comment button on the toolbar, click part of the page, type what should change, then press **Send to Dex**. The agent knows which element you mean, and the pin disappears once it is done. Comments are kept in the project's `comments.json`.
 - **Compare options:** ask for something like "give me 3 directions" and the agent creates each as its own page. Switch between them with the tabs, or press **Compare** to see them together.
 - **Build in project:** press **Build in project** on the toolbar and Dex builds the open page into the app in your workspace, using its framework, components and styles rather than pasting the HTML. It asks first if it is unclear where the page belongs.
 - **Visual check:** the agent then runs its dev server and calls `design compare`, which captures the design and your app at the same device size (desktop 1440, tablet 820 or mobile 390 px wide, the whole page up to 4,000 px), compares them pixel by pixel, and returns the share that differs and up to 8 numbered regions in page coordinates. It fixes the regions and compares again until none is left. The comparison image (design on the left, app on the right, differences in red) is shown on the tool card; it is kept only until you close the app.
 - The app's URL follows the same rules as the browser pane: your dev server on localhost opens without asking in Auto-Pilot, other sites ask first.
+
+### Visual regression check
+
+When the agent is about to change the UI of an app whose dev server is running, it captures the pages it will touch first and checks them again afterwards, with two `browser` actions:
+
+- `baseline {url, device, full_page, mask, name}` captures the page at a fixed device size (desktop 1440, tablet 820 or mobile 390 px wide, the whole page up to 4,000 px) and keeps it as the "before" image. It captures the page twice: areas that change by themselves between the two (a clock, a carousel, random data) are remembered and ignored later. CSS animations, transitions and videos are stopped and web fonts are waited for before each capture, and `mask` takes CSS selectors of parts to cover with a grey box.
+- `visual_check {name}` (or `{url}`) captures the same page again under the same conditions and compares it with the baseline. It returns the share of the page that changed and up to 8 numbered regions in page coordinates. If the page got taller or shorter, it says by how much and compares the part both captures share. The agent then says for each region whether it meant to change it, and fixes the ones it did not.
+- The before/after image (baseline on the left, the page now on the right, changes in red) is shown on the tool card, and sent to models that can see images. Baselines are kept in memory for the workspace, at most 12, until you close the app.
+- Pages open under the same rules as `browser navigate`: your dev server on localhost opens without asking in Auto-Pilot, other sites ask first. Both actions only read, so they also work in Plan mode.
 
 ### Project reports
 
@@ -261,6 +305,21 @@ New `docx` operations, also usable on any document:
 | `insert_caption {label, text}` | A caption such as **ภาพที่ 1** text, numbered with a Word SEQ field |
 | `insert_page_break` | A page break |
 | `insert_toc {label, title}` | A table of contents from headings 1–3, or with `label` a list of figures or tables; it is refreshed after every edit |
+
+### Presentation slides
+
+Type `/slides`, or press **Make presentation slides** on the start screen. Add details after the command, such as how long the talk is or who presents it.
+
+1. The agent reads the project, and the report in `docs/report/` if you made one with `/report`, so the talk and the report agree. It runs the tests when practical.
+2. It creates a Dex Design project in the slide format and, if the project has a UI, saves screenshots of the main screens straight into it (`.dex/designs/<project>/images/`). A design page can only show pictures inside its own project folder.
+3. It writes the deck as one page of 10 to 14 slides. In Thai it follows the usual outline of a project presentation (ที่มาและความสำคัญ, วัตถุประสงค์, ขอบเขต, เทคโนโลยีที่ใช้, การออกแบบระบบ, การสาธิต, ผลการทดสอบ, ปัญหาและแนวทางแก้ไข, สรุปและงานในอนาคต); in English it uses the matching English sections.
+4. It checks the slides on the canvas, exports them with `design export_pdf` (by default to `docs/slides/<project>.pdf`), and tells you which placeholders, such as `[ชื่อผู้นำเสนอ]`, you still need to fill in.
+
+The slide format: every slide is a `<section class="slide">` of exactly 1280×720 CSS px (16:9) that does not scroll, with a CSS `@page` rule of the same size, so each slide prints to one 13.33×7.5 in page, the size of a PowerPoint slide. Text uses a Thai Google font (Sarabun, IBM Plex Sans Thai, Noto Sans Thai, Prompt or Kanit) with Leelawadee UI and TH Sarabun New as fallbacks, at sizes readable from the back of a room.
+
+- The export reports slides whose content is cut off or that are not 1280×720, and the agent fixes them and exports again.
+- It prints with the web view's own PDF printer, so the text stays text. If the web view cannot print, Dex captures each slide as a picture at twice its size and builds the PDF from those instead; it looks the same, but its text cannot be selected or searched.
+- Change the slides by asking in the chat or with comments on the canvas, and every change is a version you can go back to. As with the report, the agent is told never to invent results, so read the slides before you present them.
 
 ### Attaching images
 
@@ -321,14 +380,19 @@ src/
     tauriBridge.ts          calls to Rust commands
     sessionStore.ts         one file per chat in app data (moved from localStorage automatically)
     checkpointStore.ts      one file per turn with the files' earlier content, for undo after a restart
+    pricing.ts              model price table (USD per 1M tokens), cost of a usage record in USD/baht, user price overrides
+    spendLedger.ts          estimated spend per local day in localStorage (for today's total and the daily budget)
     agent/
       AgentService.ts       native per-provider history, export/restore/rewind, step limit, merges a turn's tools
+      budget.ts             daily budget for a turn: adds each request's cost to today's spend, asks when the limit is reached
       tools.ts              tool schemas + handlers + approval policy + runs read-only tools in parallel
       history.ts            converts/trims history + clears old tool results to fit the context budget
       compaction.ts         summarises old turns with the model when history is nearly full
       planMode.ts           which tools Plan mode lets through + the notes sent to the agent
       learnMode.ts          Learn mode notes + finds answers that left TODO(you) pieces
       report.ts             /report: the brief that tells the agent how to write a project report
+      slides.ts             /slides: the brief that tells the agent how to make presentation slides
+      defense.ts            /defense: the committee brief, per-turn notes and question count of a defense rehearsal
       subagent.ts           read-only subagent: its tools, system prompt and run loop
       webSearch.ts          web_search tool, which search the chat uses, Claude's built-in search tool
       memory.ts             memory tool: edits one line at a time + the memory section of the system prompt
@@ -350,6 +414,9 @@ src/
       guidelines.ts         design guidelines given to the model when a project is created or opened
       compare.ts            design compare: captures the design and the app at one device size, draws the comparison image
       visualDiff.ts         pixel comparison and grouping of differences into regions (pure, tested)
+      visualCheck.ts        browser baseline / visual_check: stable captures, ignored unstable areas, in-memory baselines
+      slides.ts             slide format + design export_pdf: prints a design page to PDF, or slide pictures as a fallback
+      pdf.ts                minimal PDF writer for the picture fallback (pure, tested)
     mcp/
       config.ts             reads Claude Desktop style config
       client.ts             JSON-RPC client + stdio / Streamable HTTP transports

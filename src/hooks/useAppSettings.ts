@@ -4,6 +4,7 @@ import { PERMISSION_TOOLS, PROVIDERS_CATALOG, REASONING_EFFORTS, defaultModelFor
 import { MultiProviderAgentService } from '../services/agent';
 import { tauriBridge } from '../services/tauriBridge';
 import { parseMcpConfig } from '../services/mcp/config';
+import { sanitizeBudget, sanitizePriceOverrides, sanitizeRate } from '../services/pricing';
 import { mcpManager } from '../services/mcp/manager';
 
 const LOCAL_STORAGE_KEY = 'dex_agent_settings_v2';
@@ -102,6 +103,9 @@ function loadSettings(): AppSettings {
       language: parsed.language === 'en' ? 'en' : 'th',
       planMode: parsed.planMode === true,
       learnMode: parsed.learnMode === true,
+      usdToThb: sanitizeRate(parsed.usdToThb),
+      priceOverrides: sanitizePriceOverrides(parsed.priceOverrides),
+      dailyBudgetThb: sanitizeBudget(parsed.dailyBudgetThb),
       webSearchProvider:
         parsed.webSearchProvider === 'brave' || parsed.webSearchProvider === 'tavily' ? parsed.webSearchProvider : 'off',
       claudeWebSearch: parsed.claudeWebSearch === true,

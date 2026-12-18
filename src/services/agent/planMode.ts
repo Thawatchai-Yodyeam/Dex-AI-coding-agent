@@ -10,6 +10,10 @@ import type { McpToolRunner } from './tools';
 export const PLAN_MODE_BLOCKED =
   'Plan mode is on, so this was not run: it would change files or state. Keep exploring with read-only tools, then present your plan and wait for the user to approve it.';
 
+/** Message returned when a tool is blocked in a read-only turn (e.g. a /defense rehearsal) */
+export const READ_ONLY_BLOCKED =
+  'This turn is read-only (a defense rehearsal), so this was not run: it would change files or state. Keep using read-only tools.';
+
 /** tool ที่ไม่แก้อะไรเลยไม่ว่าเรียกด้วย argument ไหน (update_todos แค่แสดงรายการในแชท) */
 const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
@@ -27,7 +31,7 @@ const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /** tool ที่มีหลาย action: เฉพาะ action ที่แค่อ่านหรือแค่เปิดดู */
 const READ_ONLY_ACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  browser: new Set(['navigate', 'snapshot', 'screenshot', 'scroll', 'wait', 'console']),
+  browser: new Set(['navigate', 'snapshot', 'screenshot', 'scroll', 'wait', 'console', 'baseline', 'visual_check']),
   docx: new Set(['open', 'read']),
   design: new Set(['list', 'open', 'versions', 'comments', 'compare']),
   memory: new Set(['view']),

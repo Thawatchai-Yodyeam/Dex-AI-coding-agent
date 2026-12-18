@@ -60,6 +60,10 @@ export const paneDriver: BrowserDriver = {
 const SNAPSHOT_MAX_CHARS = 15_000;
 const EVALUATE_MAX_CHARS = 10_000;
 const LOAD_TIMEOUT_MS = 15_000;
+const PREV_DOC_TIMEOUT_MS = 500;
+const PREV_DOC_POLL_MS = 100;
+const PREV_DOC_MAX_POLLS = 5;
+const CAPTURE_PAGE_INFO = `JSON.stringify({ url: location.href, title: document.title, ready: document.readyState, prev: !!window.__dex_nav_prev })`;
 const MAX_WAIT_MS = 15_000;
 /** หลังคลิก/กดปุ่ม รอให้หน้า (SPA) อัปเดตก่อนรายงานผล */
 const SETTLE_MS = 400;
@@ -100,17 +104,30 @@ async function pageInfo(driver: BrowserDriver): Promise<{ url: string; title: st
 }
 
 /** รอจนหน้าโหลดเสร็จ — ระหว่างเปลี่ยนหน้า evaluate อาจล้ม (context ถูกทำลาย) จึงลองใหม่จนหมดเวลา */
-async function waitForLoad(driver: BrowserDriver): Promise<{ url: string; title: string }> {
-  const deadline = Date.now() + LOAD_TIMEOUT_MS;
-  let last = { url: '', title: '', ready: '' };
+async function waitForLoad(driver: BrowserDriver, waitForNewDocument = false): Promise<{ url: string; title: string }> {
+  const start = Date.now();
+  const deadline = start + LOAD_TIMEOUT_MS;
+  const prevDeadline = start + PREV_DOC_TIMEOUT_MS;
+  let prevPolls = 0;
+  let last: { url: string; title: string; ready: string; prev?: boolean } = { url: '', title: '', ready: '' };
   while (Date.now() < deadline) {
     try {
-      last = await pageInfo(driver);
+      last = waitForNewDocument
+        ? await evaluateJson<{ url: string; title: string; ready: string; prev?: boolean }>(driver, CAPTURE_PAGE_INFO)
+        : await pageInfo(driver);
+      if (waitForNewDocument && last.prev && Date.now() < prevDeadline && prevPolls < PREV_DOC_MAX_POLLS) {
+        prevPolls++;
+        await driver.sleep(PREV_DOC_POLL_MS);
+        continue;
+      }
       if (last.ready === 'complete') break;
     } catch {
       // หน้ากำลังเปลี่ยน
     }
     await driver.sleep(200);
+  }
+  if (waitForNewDocument && last.prev) {
+    await evaluate(driver, 'delete window.__dex_nav_prev').catch(() => {});
   }
   return { url: last.url, title: last.title };
 }
@@ -413,22 +430,29 @@ export interface PageCapture {
 /**
  * Opens `url` and captures it from the top at the current emulated viewport. The caller emulates the device at
  * scale 1 and device scale factor 1, so two captures of the same width can be compared pixel by pixel.
+ * `prepare` runs once the page has settled, just before the capture, e.g. to stop animations and mask changing parts.
  */
 export async function capturePage(
   driver: BrowserDriver,
   url: string,
   viewport: { width: number; height: number },
-  fullPage: boolean
+  fullPage: boolean,
+  prepare?: () => Promise<void>
 ): Promise<PageCapture | { error: string }> {
+  // Stamp the current document so waitForLoad does not mistake the old readyState === 'complete' for a finished reload
+  await evaluate(driver, 'window.__dex_nav_prev = true').catch(() => {});
   const loadError = await driver.navigate(url);
   if (loadError) {
+    await evaluate(driver, 'delete window.__dex_nav_prev').catch(() => {});
     return { error: `Could not load ${url}: ${loadError}${/REFUSED|CONNECTION/i.test(loadError) ? ' — is the server running?' : ''}` };
   }
-  const page = await waitForLoad(driver);
-  await evaluate(driver, 'window.scrollTo(0, 0); document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true').catch(
-    () => {}
-  );
+  const page = await waitForLoad(driver, true);
+  await evaluate(
+    driver,
+    'window.scrollTo(0, 0); document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(true), 5000))]) : true'
+  ).catch(() => {});
   await driver.sleep(CAPTURE_SETTLE_MS);
+  if (prepare) await prepare();
   let height = viewport.height;
   let pageHeight = viewport.height;
   if (fullPage) {

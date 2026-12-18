@@ -3,6 +3,7 @@ import { TOOL_IMAGES_NOTE, dropOldToolImages, trimToolResults } from '../history
 import { httpError, withRetry } from '../retry';
 import { readSseData, tryParseJson } from '../sse';
 import { runToolCalls, toolResultToString } from '../tools';
+import { normalizeCustomBaseUrl } from './customEndpoint';
 import {
   addUsage,
   appendStepText,
@@ -19,13 +20,11 @@ import {
 
 /**
  * พารามิเตอร์ระดับการคิดตามค่าย (ทุกค่ายใช้ Chat Completions แต่ชื่อพารามิเตอร์ต่างกัน)
- * - OpenAI: reasoning_effort ตรง ๆ
+ * - OpenAI / Custom (llama-server, vLLM, OpenRouter ฯลฯ): reasoning_effort ตรง ๆ
  * - DeepSeek: thinking.type เปิด/ปิด + reasoning_effort (low/high/max)
  * - Qwen: enable_thinking + reasoning_effort (เฉพาะ qwen3.8-max) หรือ thinking_budget
  */
 export function reasoningParams(provider: AIProvider, model: string, effort: ReasoningEffort): Record<string, unknown> {
-  // endpoint ที่ผู้ใช้ตั้งเอง: พารามิเตอร์ที่ server ไม่รู้จักอาจทำให้ตอบ 400 จึงไม่ส่งเลย
-  if (provider === 'custom') return {};
   if (provider === 'deepseek') {
     return effort === 'none'
       ? { thinking: { type: 'disabled' } }
@@ -41,13 +40,13 @@ export function reasoningParams(provider: AIProvider, model: string, effort: Rea
 }
 
 /**
- * base URL ของ custom endpoint (ตัด / และ /chat/completions ท้ายที่ผู้ใช้อาจวางมาทั้งก้อน)
+ * base URL ของ custom endpoint (ตัด / และ /chat/completions หรือ /models ท้ายที่ผู้ใช้อาจวางมาทั้งก้อน)
  * คืน undefined สำหรับค่ายที่มี URL ตายตัว
  */
 export function chatBaseUrl(provider: AIProvider, customBaseUrl?: string): string | undefined {
   if (provider !== 'custom') return undefined;
-  const url = (customBaseUrl ?? '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
-  if (!/^https?:\/\//i.test(url)) {
+  const url = normalizeCustomBaseUrl(customBaseUrl);
+  if (!url) {
     throw new Error('Custom endpoint: set a Base URL such as http://localhost:11434/v1 in Settings → API keys.');
   }
   return url;
@@ -119,11 +118,11 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
   // วนจนโมเดลตอบจบเอง — ผู้ใช้หยุดได้ด้วยปุ่ม Stop (abort signal) และถูกถามทุก STEPS_PER_CONFIRM step
   for (let step = 0; ; step++) {
     throwIfAborted(signal);
-    if (ctx.shouldContinue && !(await ctx.shouldContinue(step))) {
-      const note = stepLimitNote(settings.language, step);
+    if (ctx.shouldContinue && !(await ctx.shouldContinue(step, usage))) {
+      const note = ctx.stopNote?.() ?? stepLimitNote(settings.language, step);
       // ปิดเทิร์นด้วยข้อความ assistant ให้ลำดับ role ถูกต้องสำหรับเทิร์นถัดไป
       history.push({ role: 'assistant', content: note });
-      return { text: appendStepText(fullText, note, false), usage };
+      return { text: appendStepText(fullText, note, false), usage, stopped: true };
     }
     // tool loop ยาว ๆ ทำให้ประวัติโตเกิน context ได้ภายในเทิร์นเดียว
     trimToolResults(history, 'openai');
@@ -221,6 +220,7 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
       { signal, onRetry: callbacks.onRetry }
     );
     addUsage(usage, stepUsage);
+    ctx.onUsage?.(stepUsage);
 
     const calls = [...toolCalls.values()];
     const assistantMsg: Record<string, unknown> = { role: 'assistant', content: stepText || null };

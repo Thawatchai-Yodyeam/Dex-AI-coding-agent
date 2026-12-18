@@ -34,9 +34,12 @@ describe('chatBaseUrl', () => {
   it('normalises the custom endpoint URL and ignores fixed providers', () => {
     expect(chatBaseUrl('custom', ' http://localhost:11434/v1/ ')).toBe('http://localhost:11434/v1');
     expect(chatBaseUrl('custom', 'https://openrouter.ai/api/v1/chat/completions')).toBe('https://openrouter.ai/api/v1');
+    expect(chatBaseUrl('custom', 'https://demo.trycloudflare.com/v1/models')).toBe('https://demo.trycloudflare.com/v1');
     expect(() => chatBaseUrl('custom', '')).toThrow(/Base URL/);
     expect(() => chatBaseUrl('custom', 'localhost:11434')).toThrow(/Base URL/);
     expect(chatBaseUrl('openai', 'http://ignored')).toBeUndefined();
-    expect(reasoningParams('custom', 'llama3.3', 'high')).toEqual({});
+    expect(reasoningParams('custom', 'llama3.3', 'none')).toEqual({ reasoning_effort: 'none' });
+    expect(reasoningParams('custom', 'llama3.3', 'high')).toEqual({ reasoning_effort: 'high' });
+    expect(reasoningParams('custom', 'llama3.3', 'xhigh')).toEqual({ reasoning_effort: 'xhigh' });
   });
 });
