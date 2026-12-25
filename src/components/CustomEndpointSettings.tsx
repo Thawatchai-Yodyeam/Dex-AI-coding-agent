@@ -265,6 +265,17 @@ export const CustomEndpointSettings: React.FC<CustomEndpointSettingsProps> = ({
         value={draft.customModels ?? ''}
         onChange={(e) => patch({ customModels: e.target.value })}
       />
+
+      <label htmlFor="custom-keep-reasoning" className="checkbox-row">
+        <input
+          id="custom-keep-reasoning"
+          type="checkbox"
+          checked={draft.customKeepReasoning !== false}
+          onChange={(e) => patch({ customKeepReasoning: e.target.checked })}
+        />
+        <span>{t.customKeepReasoningLabel}</span>
+      </label>
+      <p className="field-hint">{t.customKeepReasoningHint}</p>
     </fieldset>
   );
 };

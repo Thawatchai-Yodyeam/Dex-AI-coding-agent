@@ -187,6 +187,7 @@ function AppShell({ stored }: { stored: StoredSessions }) {
       images={chat.attachedImages}
       onImagesChange={chat.setAttachedImages}
       messages={sessions.messages}
+      hasDefense={!!activeDefense}
     />
   );
 

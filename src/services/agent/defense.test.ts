@@ -42,9 +42,23 @@ describe('parseDefenseCommand', () => {
     }
   });
 
+  it('matches /defense and /defense stop case-insensitively with any whitespace', () => {
+    expect(parseDefenseCommand('/Defense')).toEqual({ kind: 'start', request: '', questions: DEFAULT_DEFENSE_QUESTIONS });
+    expect(parseDefenseCommand('/DEFENSE 6 questions on Auth')).toEqual({
+      kind: 'start',
+      request: '6 questions on Auth',
+      questions: 6,
+    });
+    expect(parseDefenseCommand('/DEFENSE STOP')).toEqual({ kind: 'stop' });
+    expect(parseDefenseCommand('/defense   stop')).toEqual({ kind: 'stop' });
+    expect(parseDefenseCommand('/Defense\tEND')).toEqual({ kind: 'stop' });
+    expect(parseDefenseCommand('/DEFENSE\r\nหยุด')).toEqual({ kind: 'stop' });
+  });
+
   it('ignores other prompts and commands that only start the same way', () => {
     expect(parseDefenseCommand('defense my code')).toBeNull();
     expect(parseDefenseCommand('/defenses')).toBeNull();
+    expect(parseDefenseCommand('/DEFENSES')).toBeNull();
     expect(parseDefenseCommand('/report')).toBeNull();
   });
 });

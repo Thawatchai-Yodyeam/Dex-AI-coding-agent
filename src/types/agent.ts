@@ -291,6 +291,8 @@ export interface AppSettings {
   customBaseUrl?: string;
   /** ชื่อโมเดลของ custom endpoint คั่นด้วย , */
   customModels?: string;
+  /** ส่ง reasoning_content กลับไประหว่าง tool loop ของ custom endpoint (ค่าเริ่มต้น true สำหรับ llama-server / Qwen3 / DeepSeek) */
+  customKeepReasoning?: boolean;
   /** แจ้งเตือนของ Windows เมื่อทำเสร็จหรือรออนุมัติ ตอนที่หน้าต่างไม่ได้โฟกัส (ค่าเริ่มต้นเปิด) */
   notifications?: boolean;
   /** ชื่อ skill ที่ผู้ใช้ปิดไว้ */

@@ -1789,6 +1789,16 @@ pre,
   padding: 4px;
 }
 
+.mention-menu:focus {
+  outline: none;
+}
+
+/* ในหน้าแชทว่าง composer อยู่กลางจอ — กางลงด้านล่างไม่ให้ถูกตัดขอบบน */
+.welcome .mention-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
 .mention-item {
   display: flex;
   align-items: center;
@@ -1827,7 +1837,80 @@ pre,
 .mention-empty {
   padding: 8px 10px;
   font-size: 13px;
+  line-height: 1.5;
   color: var(--text-muted);
+}
+
+/* /คำสั่ง — รายการ slash commands และ skills เหนือช่องพิมพ์ */
+.slash-menu {
+  max-height: 300px;
+}
+
+.slash-item {
+  line-height: 1.5;
+  padding: 7px 10px;
+}
+
+.slash-cmd {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.slash-arg {
+  flex-shrink: 0;
+  max-width: 24%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.slash-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.slash-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.slash-badge.is-builtin {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.slash-badge.is-custom {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.slash-badge.is-skill {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
 }
 
 .popover-label {
@@ -2328,6 +2411,13 @@ pre,
 .custom-endpoint {
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+
+.custom-endpoint .checkbox-row {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
 }
 
 .secret-input {

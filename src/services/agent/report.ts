@@ -9,8 +9,12 @@ export const REPORT_COMMAND = '/report';
 /** The extra request after `/report` ('' when there is none), or null when the prompt is not this command */
 export function matchReportCommand(prompt: string): string | null {
   const text = prompt.trim();
-  if (text === REPORT_COMMAND) return '';
-  return text.startsWith(`${REPORT_COMMAND} `) || text.startsWith(`${REPORT_COMMAND}\n`) ? text.slice(REPORT_COMMAND.length).trim() : null;
+  const lower = text.toLowerCase();
+  if (lower === REPORT_COMMAND) return '';
+  if (lower.startsWith(REPORT_COMMAND) && /\s/.test(text[REPORT_COMMAND.length])) {
+    return text.slice(REPORT_COMMAND.length).trim();
+  }
+  return null;
 }
 
 interface ReportWords {

@@ -9,8 +9,17 @@ describe('matchReportCommand', () => {
     expect(matchReportCommand('/report\nเน้นบทที่ 4')).toBe('เน้นบทที่ 4');
   });
 
+  it('matches /report case-insensitively while preserving request casing', () => {
+    expect(matchReportCommand('/REPORT')).toBe('');
+    expect(matchReportCommand('  /Report  ')).toBe('');
+    expect(matchReportCommand('/Report CS362 Final')).toBe('CS362 Final');
+    expect(matchReportCommand('/REPORT\r\nเน้นบทที่ 4')).toBe('เน้นบทที่ 4');
+    expect(matchReportCommand('/report\twith tab')).toBe('with tab');
+  });
+
   it('leaves other messages and commands alone', () => {
     expect(matchReportCommand('/reports')).toBeNull();
+    expect(matchReportCommand('/REPORTS')).toBeNull();
     expect(matchReportCommand('/report-card')).toBeNull();
     expect(matchReportCommand('write a /report')).toBeNull();
     expect(matchReportCommand('/plan')).toBeNull();

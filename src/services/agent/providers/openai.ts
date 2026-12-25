@@ -4,6 +4,7 @@ import { httpError, withRetry } from '../retry';
 import { readSseData, tryParseJson } from '../sse';
 import { runToolCalls, toolResultToString } from '../tools';
 import { normalizeCustomBaseUrl } from './customEndpoint';
+import { ThinkTagParser, type ThinkStreamDelta } from './thinkStream';
 import {
   addUsage,
   appendStepText,
@@ -52,9 +53,45 @@ export function chatBaseUrl(provider: AIProvider, customBaseUrl?: string): strin
   return url;
 }
 
-/** DeepSeek/Qwen โหมดคิด + tools ต้องได้ reasoning_content ของ assistant กลับไปทุกรอบ (DeepSeek ตอบ 400 ถ้าไม่ส่ง) */
-function keepsReasoningContent(provider: AIProvider): boolean {
-  return provider === 'deepseek' || provider === 'qwen';
+/** DeepSeek/Qwen โหมดคิด + tools ต้องได้ reasoning_content ของ assistant กลับไปทุกรอบ (DeepSeek ตอบ 400 ถ้าไม่ส่ง) — custom endpoint เปิดเป็นค่าเริ่มต้นสำหรับ llama-server / Qwen3 / DeepSeek */
+export function keepsReasoningContent(provider: AIProvider, customKeepReasoning?: boolean): boolean {
+  if (provider === 'deepseek' || provider === 'qwen') return true;
+  if (provider === 'custom') return customKeepReasoning !== false;
+  return false;
+}
+
+/**
+ * กรอง `reasoning_content` ก่อนส่งบน wire โดยไม่แก้ object ใน `history`:
+ * - ถ้า `!keepReasoning` (เช่น ปิด `customKeepReasoning` หรือสลับไป `openai`): ลบออกทั้งหมด
+ * - ถ้า `provider === 'qwen'`: เก็บข้ามเทิร์น (ตรงกับ `preserve_thinking: true`)
+ * - ค่ายอื่น (`custom` / `deepseek`): เก็บเฉพาะข้อความภายใน tool loop ของเทิร์นปัจจุบัน (`i >= turnStartIndex`)
+ */
+export function outgoingMessages(
+  history: readonly any[],
+  provider: AIProvider,
+  keepReasoning: boolean,
+  turnStartIndex: number
+): any[] {
+  return history.map((m, i) => {
+    if (m?.role === 'assistant' && 'reasoning_content' in m) {
+      const keep = keepReasoning && (provider === 'qwen' || i >= turnStartIndex);
+      if (!keep) {
+        const rest = { ...m };
+        delete rest.reasoning_content;
+        return rest;
+      }
+    }
+    return m;
+  });
+}
+
+function clearTurnReasoning(history: any[], startIndex: number): void {
+  for (let i = startIndex; i < history.length; i++) {
+    const m = history[i];
+    if (m?.role === 'assistant' && 'reasoning_content' in m) {
+      delete m.reasoning_content;
+    }
+  }
 }
 
 /** Chat Completions: string ล้วนถ้าไม่มีรูป ไม่งั้นเป็น content parts (text + image_url แบบ data URL) */
@@ -110,6 +147,8 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
   if (ctx.apiKey) headers.Authorization = `Bearer ${ctx.apiKey}`;
 
   history.push({ role: 'user', content: openaiUserContent(input) });
+  const turnStartIndex = history.length;
+  const keepReasoning = keepsReasoningContent(provider, settings.customKeepReasoning);
 
   let fullText = '';
   let fullThought = '';
@@ -120,6 +159,7 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
     throwIfAborted(signal);
     if (ctx.shouldContinue && !(await ctx.shouldContinue(step, usage))) {
       const note = ctx.stopNote?.() ?? stepLimitNote(settings.language, step);
+      if (provider !== 'qwen') clearTurnReasoning(history, turnStartIndex);
       // ปิดเทิร์นด้วยข้อความ assistant ให้ลำดับ role ถูกต้องสำหรับเทิร์นถัดไป
       history.push({ role: 'assistant', content: note });
       return { text: appendStepText(fullText, note, false), usage, stopped: true };
@@ -131,7 +171,10 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
     const body: Record<string, unknown> = {
       model,
       // system prompt ไม่เก็บใน history — แนบใหม่ทุกครั้ง จึงไม่ซ้ำและเปลี่ยนตาม workspace ได้
-      messages: [{ role: 'system', content: ctx.systemPrompt }, ...history],
+      messages: [
+        { role: 'system', content: ctx.systemPrompt },
+        ...outgoingMessages(history, provider, keepReasoning, turnStartIndex),
+      ],
       // ไม่มี tool (ตอนสรุปบทสนทนา) ต้องไม่ส่ง field นี้เลย — OpenAI ไม่รับ array ว่าง
       ...(tools.length > 0 ? { tools } : {}),
       stream: true,
@@ -163,6 +206,40 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
         let stepHasText = false;
         const stepUsage = emptyUsage();
         const toolCalls = new Map<number, { id: string; generatedId: boolean; name: string; args: string }>();
+        let thinkParser: ThinkTagParser | null = provider === 'custom' ? new ThinkTagParser() : null;
+
+        const emitReasoning = (chunk: string) => {
+          if (!chunk) return;
+          stepReasoning += chunk;
+          fullThought += chunk;
+          callbacks.onThoughtChunk?.(chunk, fullThought);
+        };
+
+        const emitText = (chunk: string) => {
+          if (!chunk) return;
+          stepText += chunk;
+          fullText = appendStepText(fullText, chunk, stepHasText);
+          stepHasText = true;
+          callbacks.onTextChunk(chunk, fullText);
+        };
+
+        const applyThinkDelta = (deltaOut: ThinkStreamDelta) => {
+          if (deltaOut.retroactiveReasoning) {
+            const rawMoved = stepText + deltaOut.reasoning;
+            stepText = '';
+            fullText = textBefore;
+            stepHasText = false;
+            callbacks.onTextChunk('', fullText);
+            if (rawMoved.trim().length > 0) {
+              emitReasoning(rawMoved.replace(/^\s+/, ''));
+            }
+          } else if (deltaOut.reasoning) {
+            emitReasoning(deltaOut.reasoning);
+          }
+          if (deltaOut.text) {
+            emitText(deltaOut.text);
+          }
+        };
 
         for await (const data of readSseData(response, signal)) {
           const parsed = tryParseJson(data);
@@ -183,17 +260,27 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
           const delta = parsed.choices?.[0]?.delta;
           if (!delta) continue;
 
-          const reasoning = delta.reasoning_content ?? delta.reasoning;
-          if (typeof reasoning === 'string' && reasoning) {
-            stepReasoning += reasoning;
-            fullThought += reasoning;
-            callbacks.onThoughtChunk?.(reasoning, fullThought);
+          const nativeReasoning =
+            typeof delta.reasoning_content === 'string' && delta.reasoning_content
+              ? delta.reasoning_content
+              : typeof delta.reasoning === 'string' && delta.reasoning
+                ? delta.reasoning
+                : '';
+          if (nativeReasoning) {
+            if (thinkParser) {
+              const flushed = thinkParser.flush();
+              if (flushed.reasoning) emitReasoning(flushed.reasoning);
+              if (flushed.text) emitText(flushed.text);
+              thinkParser = null;
+            }
+            emitReasoning(nativeReasoning);
           }
-          if (delta.content) {
-            stepText += delta.content;
-            fullText = appendStepText(fullText, delta.content, stepHasText);
-            stepHasText = true;
-            callbacks.onTextChunk(delta.content, fullText);
+          if (typeof delta.content === 'string' && delta.content) {
+            if (thinkParser) {
+              applyThinkDelta(thinkParser.push(delta.content));
+            } else {
+              emitText(delta.content);
+            }
           }
           for (const tc of delta.tool_calls ?? []) {
             const index = tc.index ?? 0;
@@ -215,6 +302,9 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
             }
           }
         }
+        if (thinkParser) {
+          applyThinkDelta(thinkParser.flush());
+        }
         return { stepText, stepReasoning, toolCalls, stepUsage };
       },
       { signal, onRetry: callbacks.onRetry }
@@ -223,8 +313,13 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
     ctx.onUsage?.(stepUsage);
 
     const calls = [...toolCalls.values()];
-    const assistantMsg: Record<string, unknown> = { role: 'assistant', content: stepText || null };
-    if (stepReasoning && keepsReasoningContent(provider)) assistantMsg.reasoning_content = stepReasoning;
+    const assistantMsg: Record<string, unknown> = {
+      role: 'assistant',
+      content: stepText || (calls.length > 0 ? null : ''),
+    };
+    if (stepReasoning && keepReasoning && (provider === 'qwen' || calls.length > 0)) {
+      assistantMsg.reasoning_content = stepReasoning;
+    }
     if (calls.length > 0) {
       assistantMsg.tool_calls = calls.map((c) => ({
         id: c.id,
@@ -234,7 +329,10 @@ export async function runOpenAITurn(ctx: TurnContext, input: UserInput): Promise
     }
     history.push(assistantMsg);
 
-    if (calls.length === 0) return { text: fullText, usage };
+    if (calls.length === 0) {
+      if (provider !== 'qwen') clearTurnReasoning(history, turnStartIndex);
+      return { text: fullText, usage };
+    }
 
     const results = await runToolCalls(calls, (c) => c.name, async (call) => {
       const parsedArgs = tryParseJson(call.args || '{}');

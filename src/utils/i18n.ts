@@ -218,7 +218,7 @@ const th = {
   qpSlidesTitle: 'ทำสไลด์นำเสนอ',
 
   // Composer
-  inputPlaceholder: 'ตอบกลับ Dex…  (/help ดูคำสั่ง · @ อ้างถึงไฟล์)',
+  inputPlaceholder: 'ตอบกลับ Dex…  (/ คำสั่ง · @ อ้างถึงไฟล์)',
   composerLabel: 'ข้อความถึง Dex',
   send: 'ส่ง (Enter)',
   stopBtn: 'หยุด',
@@ -265,6 +265,12 @@ const th = {
   mentionAttached: 'แนบเนื้อหาไฟล์นี้ไปให้ agent แล้ว',
   mentionMenu: 'ไฟล์ใน Workspace',
   mentionNoMatch: 'ไม่พบไฟล์ที่ตรงกัน',
+  // /คำสั่ง
+  slashMenu: 'คำสั่งและ Skill',
+  slashNoMatch: 'ไม่พบคำสั่งที่ตรงกัน',
+  slashKindBuiltin: 'คำสั่ง',
+  slashKindCustom: 'กำหนดเอง',
+  slashKindSkill: 'Skill',
   // Checkpoint / undo
   undoTurn: 'ย้อนการแก้ไฟล์',
   undoTurnConfirm: 'กดอีกครั้งเพื่อยืนยัน',
@@ -468,6 +474,8 @@ const th = {
   customModelsMore: (shown: number, total: number) => `แสดง ${shown} จาก ${total} โมเดล — พิมพ์ค้นหาเพื่อกรองเพิ่ม`,
   customUseActiveBtn: 'ใช้เป็นโมเดลหลัก',
   customActiveModel: (model: string) => `กำลังใช้เป็นโมเดลหลัก: ${model}`,
+  customKeepReasoningLabel: 'ส่ง reasoning กลับไประหว่าง tool loop',
+  customKeepReasoningHint: 'แนะนำให้เปิดไว้สำหรับ llama-server, Qwen3 และ DeepSeek — ปิดได้ถ้า endpoint ไม่รองรับฟิลด์ reasoning_content',
   noModel: 'ยังไม่ได้เลือกโมเดล',
   notificationsLabel: 'แจ้งเตือน',
   notificationsDesc: 'แจ้งเตือนของ Windows เมื่อ Dex ทำงานเสร็จหรือรอให้อนุมัติ ขณะที่คุณสลับไปใช้หน้าต่างอื่น',
@@ -778,7 +786,7 @@ const en: Translation = {
   qpReportTitle: 'Write a project report',
   qpSlidesTitle: 'Make presentation slides',
 
-  inputPlaceholder: 'Reply to Dex…  (/help for commands, @ to mention a file)',
+  inputPlaceholder: 'Reply to Dex…  (/ for commands, @ to mention a file)',
   composerLabel: 'Message to Dex',
   send: 'Send (Enter)',
   stopBtn: 'Stop',
@@ -823,6 +831,12 @@ const en: Translation = {
   mentionAttached: 'File contents were sent to the agent',
   mentionMenu: 'Workspace files',
   mentionNoMatch: 'No matching files',
+  // /commands
+  slashMenu: 'Commands & skills',
+  slashNoMatch: 'No matching commands',
+  slashKindBuiltin: 'Built-in',
+  slashKindCustom: 'Custom',
+  slashKindSkill: 'Skill',
   undoTurn: 'Undo file changes',
   undoTurnConfirm: 'Click again to confirm',
   undoTurnHint: (n: number) =>
@@ -1022,6 +1036,8 @@ const en: Translation = {
   customModelsMore: (shown: number, total: number) => `Showing ${shown} of ${total} models — type to filter`,
   customUseActiveBtn: 'Use as active model',
   customActiveModel: (model: string) => `Active model: ${model}`,
+  customKeepReasoningLabel: 'Send reasoning back during tool loops',
+  customKeepReasoningHint: 'Recommended for llama-server, Qwen3, and DeepSeek — turn off if your endpoint rejects reasoning_content',
   noModel: 'No model selected',
   notificationsLabel: 'Notifications',
   notificationsDesc: 'Show a Windows notification when Dex finishes or needs your approval while you are in another window.',

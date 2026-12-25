@@ -23,10 +23,15 @@ export type DefenseCommand = { kind: 'start'; request: string; questions: number
 /** `/defense …` typed by the user, or null when the prompt is not this command */
 export function parseDefenseCommand(prompt: string): DefenseCommand | null {
   const text = prompt.trim();
+  const lower = text.toLowerCase();
   let rest: string;
-  if (text === DEFENSE_COMMAND) rest = '';
-  else if (text.startsWith(`${DEFENSE_COMMAND} `) || text.startsWith(`${DEFENSE_COMMAND}\n`)) rest = text.slice(DEFENSE_COMMAND.length).trim();
-  else return null;
+  if (lower === DEFENSE_COMMAND) {
+    rest = '';
+  } else if (lower.startsWith(DEFENSE_COMMAND) && /\s/.test(text[DEFENSE_COMMAND.length])) {
+    rest = text.slice(DEFENSE_COMMAND.length).trim();
+  } else {
+    return null;
+  }
   if (STOP_WORDS.has(rest.toLowerCase())) return { kind: 'stop' };
   return { kind: 'start', request: rest, questions: questionCount(rest) };
 }

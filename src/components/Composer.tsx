@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Square, Brain, ChevronDown, ImagePlus, X, FileText } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ArrowUp, Square, Brain, ChevronDown, ImagePlus, X, FileText, Terminal, FileCode2, Sparkles } from 'lucide-react';
 import type { AppSettings, ChatMessage, ImageAttachment, ReasoningEffort, TokenUsage } from '../types/agent';
 import { effectiveEffort, findModel, supportsImages } from '../types/agent';
 import { ModelOptions, modelOptionValue, parseModelOptionValue } from './ModelOptions';
@@ -13,6 +13,7 @@ import {
 } from '../utils/images';
 import { TokenUsageChip } from './TokenUsageChip';
 import { useFileMentions } from '../hooks/useFileMentions';
+import { useSlashCommands } from '../hooks/useSlashCommands';
 
 interface ComposerProps {
   value: string;
@@ -34,6 +35,8 @@ interface ComposerProps {
   onImagesChange: React.Dispatch<React.SetStateAction<ImageAttachment[]>>;
   /** The chat's messages, for the estimated cost on the token chip */
   messages?: readonly ChatMessage[];
+  /** True when a /defense rehearsal is currently active in this chat */
+  hasDefense?: boolean;
 }
 
 const MAX_TEXTAREA_PX = 280;
@@ -56,13 +59,44 @@ export const Composer: React.FC<ComposerProps> = ({
   images,
   onImagesChange,
   messages,
+  hasDefense = false,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
+  const mentionMenuRef = useRef<HTMLDivElement>(null);
+  const menuIdPrefix = useId();
+  const slashMenuId = `${menuIdPrefix}-slash-menu`;
+  const slashOptionId = (i: number) => `${menuIdPrefix}-slash-option-${i}`;
+  const mentionMenuId = `${menuIdPrefix}-mention-menu`;
+  const mentionOptionId = (i: number) => `${menuIdPrefix}-mention-option-${i}`;
   const [imageError, setImageError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const visionOk = supportsImages(settings.provider);
   const mentions = useFileMentions(value, onChange, settings.cwd, textareaRef);
+  const slash = useSlashCommands({
+    value,
+    onChange,
+    cwd: settings.cwd,
+    language: settings.language,
+    disabledSkills: settings.disabledSkills,
+    permissionRules: settings.permissionRules,
+    hasDefense,
+    textareaRef,
+  });
+
+  const slashVisible = slash.open || slash.noMatch;
+  const mentionsVisible = !slashVisible && (mentions.open || mentions.noMatch);
+
+  useEffect(() => {
+    if (!slash.open) return;
+    const el = slashMenuRef.current?.querySelector<HTMLElement>(
+      `[data-slash-index="${slash.activeIndex}"]`
+    );
+    if (typeof el?.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [slash.open, slash.activeIndex]);
 
   useEffect(() => {
     if (!imageError) return;
@@ -167,15 +201,115 @@ export const Composer: React.FC<ComposerProps> = ({
           ))}
         </ul>
       )}
-      {(mentions.open || mentions.noMatch) && (
-        <div className="mention-menu" id="mention-menu" role="listbox" aria-label={t.mentionMenu}>
+      {slashVisible && (
+        <div
+          ref={slashMenuRef}
+          tabIndex={-1}
+          className="mention-menu slash-menu"
+          id={slashMenuId}
+          role="listbox"
+          aria-label={t.slashMenu}
+          onBlur={(e) => {
+            const nextFocus = e.relatedTarget as Node | null;
+            if (
+              nextFocus &&
+              (nextFocus === textareaRef.current || slashMenuRef.current?.contains(nextFocus))
+            ) {
+              return;
+            }
+            slash.blur();
+            mentions.update('', 0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              slash.blur();
+            }
+          }}
+        >
+          {slash.open ? (
+            slash.items.map((item, i) => {
+              const kindLabel =
+                item.kind === 'builtin'
+                  ? t.slashKindBuiltin
+                  : item.kind === 'custom'
+                    ? t.slashKindCustom
+                    : t.slashKindSkill;
+              const KindIcon =
+                item.kind === 'builtin' ? Terminal : item.kind === 'custom' ? FileCode2 : Sparkles;
+              const sourceLabel =
+                item.source === 'workspace'
+                  ? t.skillSourceWorkspace
+                  : item.source === 'user'
+                    ? t.skillSourceUser
+                    : null;
+              const itemTitle = sourceLabel
+                ? item.description
+                  ? `/${item.name} (${kindLabel} · ${sourceLabel}) — ${item.description}`
+                  : `/${item.name} (${kindLabel} · ${sourceLabel})`
+                : item.description || `/${item.name}`;
+              return (
+                <div
+                  key={`${item.kind}:${item.name}`}
+                  id={slashOptionId(i)}
+                  data-slash-index={i}
+                  role="option"
+                  aria-selected={i === slash.activeIndex}
+                  className={`mention-item slash-item ${i === slash.activeIndex ? 'is-active' : ''}`}
+                  title={itemTitle}
+                  // mousedown + preventDefault: ไม่ให้ช่องพิมพ์เสีย focus ก่อนเลือก
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    slash.pick(item);
+                  }}
+                  onMouseEnter={() => slash.setActiveIndex(i)}
+                >
+                  <KindIcon size={14} aria-hidden="true" />
+                  <span className="slash-cmd">/{item.name}</span>
+                  {item.argHint && <span className="slash-arg">{item.argHint}</span>}
+                  <span className="slash-desc">{item.description}</span>
+                  <span className={`slash-badge is-${item.kind}`}>{kindLabel}</span>
+                </div>
+              );
+            })
+          ) : (
+            <div className="mention-empty">{t.slashNoMatch}</div>
+          )}
+        </div>
+      )}
+      {mentionsVisible && (
+        <div
+          ref={mentionMenuRef}
+          tabIndex={-1}
+          className="mention-menu"
+          id={mentionMenuId}
+          role="listbox"
+          aria-label={t.mentionMenu}
+          onBlur={(e) => {
+            const nextFocus = e.relatedTarget as Node | null;
+            if (
+              nextFocus &&
+              (nextFocus === textareaRef.current || mentionMenuRef.current?.contains(nextFocus))
+            ) {
+              return;
+            }
+            slash.blur();
+            mentions.update('', 0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              mentions.update('', 0);
+            }
+          }}
+        >
           {mentions.open ? (
             mentions.items.map((path, i) => {
-              const slash = path.lastIndexOf('/');
+              const slashIdx = path.lastIndexOf('/');
               return (
                 <div
                   key={path}
-                  id={`mention-option-${i}`}
+                  id={mentionOptionId(i)}
                   role="option"
                   aria-selected={i === mentions.activeIndex}
                   className={`mention-item ${i === mentions.activeIndex ? 'is-active' : ''}`}
@@ -187,8 +321,8 @@ export const Composer: React.FC<ComposerProps> = ({
                   onMouseEnter={() => mentions.setActiveIndex(i)}
                 >
                   <FileText size={14} aria-hidden="true" />
-                  <span className="mention-name">{path.slice(slash + 1)}</span>
-                  {slash > 0 && <span className="mention-dir">{path.slice(0, slash)}</span>}
+                  <span className="mention-name">{path.slice(slashIdx + 1)}</span>
+                  {slashIdx > 0 && <span className="mention-dir">{path.slice(0, slashIdx)}</span>}
                 </div>
               );
             })
@@ -208,16 +342,36 @@ export const Composer: React.FC<ComposerProps> = ({
         value={value}
         placeholder={placeholder}
         aria-autocomplete="list"
-        aria-controls={mentions.open ? 'mention-menu' : undefined}
-        aria-expanded={mentions.open}
-        aria-activedescendant={mentions.open ? `mention-option-${mentions.activeIndex}` : undefined}
+        aria-controls={slash.open ? slashMenuId : mentionsVisible && mentions.open ? mentionMenuId : undefined}
+        aria-expanded={slash.open || (mentionsVisible && mentions.open)}
+        aria-activedescendant={
+          slash.open
+            ? slashOptionId(slash.activeIndex)
+            : mentionsVisible && mentions.open
+              ? mentionOptionId(mentions.activeIndex)
+              : undefined
+        }
         onChange={(e) => {
           onChange(e.target.value);
+          slash.update(e.target.value, e.target.selectionStart);
           mentions.update(e.target.value, e.target.selectionStart);
         }}
-        // caret ขยับ (ลูกศร/คลิก) — เปิด/ปิดรายการไฟล์ตามคำที่ caret อยู่
-        onSelect={(e) => mentions.update(e.currentTarget.value, e.currentTarget.selectionStart)}
-        onBlur={() => mentions.update('', 0)}
+        // caret ขยับ (ลูกศร/คลิก) — เปิด/ปิดรายการคำสั่งหรือไฟล์ตามตำแหน่ง caret
+        onSelect={(e) => {
+          slash.update(e.currentTarget.value, e.currentTarget.selectionStart);
+          mentions.update(e.currentTarget.value, e.currentTarget.selectionStart);
+        }}
+        onBlur={(e) => {
+          const nextFocus = e.relatedTarget as Node | null;
+          if (
+            nextFocus &&
+            (slashMenuRef.current?.contains(nextFocus) || mentionMenuRef.current?.contains(nextFocus))
+          ) {
+            return;
+          }
+          slash.blur();
+          mentions.update('', 0);
+        }}
         onPaste={(e) => {
           const files = [...e.clipboardData.items]
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
@@ -229,6 +383,7 @@ export const Composer: React.FC<ComposerProps> = ({
           void addFiles(files);
         }}
         onKeyDown={(e) => {
+          if (slash.handleKeyDown(e)) return;
           if (mentions.handleKeyDown(e)) return;
           // isComposing: กำลังเลือกคำจาก IME (ไทย/จีน/ญี่ปุ่น) — Enter ยังไม่ใช่การส่ง
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

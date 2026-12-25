@@ -19,6 +19,17 @@ import type {
 } from '../types/agent';
 import { PROVIDERS_CATALOG, effectiveEffort, requiresApiKey } from '../types/agent';
 import { SKILL_ROOTS_HINT, matchSkillCommand, readSkill, skillInvocationBlock } from '../services/agent/skills';
+import {
+  CUSTOM_COMMAND_ROOTS_HINT,
+  builtinSlashCommands,
+  customCommandInvocationBlock,
+  dedupeUserCommands,
+  extractSlashCommandName,
+  isBuiltinCommandName,
+  loadCustomCommands,
+  matchCustomCommand,
+  type CustomCommandInfo,
+} from '../services/agent/slashCommands';
 import { attachMentionedFiles } from '../services/agent/mentions';
 import { planModeNote } from '../services/agent/planMode';
 import { learnModeNote } from '../services/agent/learnMode';
@@ -92,13 +103,32 @@ export interface BackgroundCommand {
 
 const STREAM_FLUSH_MS = 40;
 
-function helpMessage(settings: AppSettings, instructionsFile: string | undefined, skills: SkillInfo[]): string {
+function helpMessage(
+  settings: AppSettings,
+  instructionsFile: string | undefined,
+  skills: SkillInfo[],
+  customCommands: CustomCommandInfo[]
+): string {
   const provider = PROVIDERS_CATALOG.find((p) => p.id === settings.provider);
   const isEn = settings.language === 'en';
   const none = isEn ? 'none (add DEX.md or AGENTS.md to the workspace root)' : 'ไม่มี (สร้าง DEX.md หรือ AGENTS.md ไว้ที่ราก workspace)';
+  const builtins = builtinSlashCommands(settings.language, { hasDefense: true });
+  const defenseStop = builtins.find((c) => c.name === 'defense stop');
+  const orderedBuiltins = builtins
+    .filter((c) => c.name !== 'defense stop')
+    .flatMap((c) => (c.name === 'defense' && defenseStop ? [c, defenseStop] : [c]));
+  const builtinCommandLines = orderedBuiltins.map((c) => {
+    const label = c.argHint ? `/${c.name} ${c.argHint}` : `/${c.name}`;
+    return `  - \`${label}\` — ${c.description}`;
+  });
+  const { customCommands: visibleCustom, skills: visibleSkills } = dedupeUserCommands(skills, customCommands);
+  const customCommandLines =
+    visibleCustom.length > 0
+      ? visibleCustom.map((c) => `  - \`/${c.name}\` — ${c.description.replace(/\s+/g, ' ').slice(0, 120)}`)
+      : [`  - ${isEn ? 'none — add one at' : 'ยังไม่มี — สร้างได้ที่'} \`${CUSTOM_COMMAND_ROOTS_HINT}\``];
   const skillLines =
-    skills.length > 0
-      ? skills.map((s) => `  - \`/${s.name}\` — ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`)
+    visibleSkills.length > 0
+      ? visibleSkills.map((s) => `  - \`/${s.name}\` — ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`)
       : [`  - ${isEn ? 'none — add one at' : 'ยังไม่มี — สร้างได้ที่'} \`${SKILL_ROOTS_HINT}\``];
   return [
     '### Dex Agent',
@@ -107,14 +137,9 @@ function helpMessage(settings: AppSettings, instructionsFile: string | undefined
     `- **Workspace:** \`${settings.cwd || '-'}\``,
     `- **${isEn ? 'Project instructions' : 'คำสั่งประจำโปรเจกต์'}:** ${instructionsFile ? `\`${instructionsFile}\`` : none}`,
     `- **${isEn ? 'Commands' : 'คำสั่ง'}:**`,
-    `  - \`/clear\` — ${isEn ? 'clear this conversation' : 'ล้างการสนทนานี้'}`,
-    `  - \`/undo\` — ${isEn ? 'revert files changed in the last turn' : 'ย้อนไฟล์ที่ agent แก้ในเทิร์นล่าสุด'}`,
-    `  - \`/plan\` — ${isEn ? 'turn Plan mode on or off (the agent reads and proposes a plan before changing anything)' : 'เปิดหรือปิดโหมดวางแผน (agent อ่านและเสนอแผนก่อน ยังไม่แก้อะไร)'}`,
-    `  - \`/learn\` — ${isEn ? 'turn Learn mode on or off (the agent explains its changes and leaves small parts for you to write)' : 'เปิดหรือปิดโหมดสอน (agent อธิบายสิ่งที่แก้ และเว้นบางส่วนให้คุณเขียนเอง)'}`,
-    `  - \`/report\` — ${isEn ? 'write a project report (.docx) about this workspace, with screenshots; add details after it, e.g. `/report for the CS362 final`' : 'เขียนเล่มรายงานโปรเจกต์ (.docx) จาก workspace นี้ พร้อมภาพหน้าจอ พิมพ์รายละเอียดต่อท้ายได้ เช่น `/report สำหรับวิชา CS362`'}`,
-    `  - \`/slides\` — ${isEn ? 'make presentation slides about this workspace and export them as a PDF; add details after it, e.g. `/slides 10 minutes, two presenters`' : 'ทำสไลด์นำเสนอโปรเจกต์จาก workspace นี้ แล้ว export เป็น PDF พิมพ์รายละเอียดต่อท้ายได้ เช่น `/slides นำเสนอ 10 นาที ผู้นำเสนอ 2 คน`'}`,
-    `  - \`/defense\` — ${isEn ? 'rehearse your project defense: the agent plays the committee and asks about your code; add details, e.g. `/defense 10 questions on the backend`; `/defense stop` ends it with a scorecard' : 'ซ้อมสอบโปรเจกต์: agent เป็นกรรมการถามเรื่องโค้ดของคุณ พิมพ์รายละเอียดต่อท้ายได้ เช่น `/defense 10 ข้อ เน้น backend` และ `/defense stop` เพื่อจบพร้อมสรุปคะแนน'}`,
-    `  - \`/help\` — ${isEn ? 'show this help' : 'แสดงวิธีใช้'}`,
+    ...builtinCommandLines,
+    `- **${isEn ? 'Custom commands' : 'คำสั่งกำหนดเอง'}:**`,
+    ...customCommandLines,
     `- **Skills:**`,
     ...skillLines,
   ].join('\n');
@@ -290,39 +315,45 @@ export function useAgentChat({
     const prompt = (textToSend ?? inputPrompt).trim();
     if ((!prompt && images.length === 0) || isRunningRef.current) return;
 
+    const clearComposerInput = () => {
+      if (textToSend === undefined) setInputPrompt('');
+    };
+    const lowerPrompt = prompt.toLowerCase();
+
     // Slash commands ใช้ได้แม้ยังไม่มี API key
-    if (prompt === '/clear') {
-      setInputPrompt('');
+    if (lowerPrompt === '/clear') {
+      clearComposerInput();
       onClearChat();
       return;
     }
-    if (prompt === '/help') {
-      setInputPrompt('');
-      const [instructions, skills] = await Promise.all([
+    if (lowerPrompt === '/help') {
+      clearComposerInput();
+      const [instructions, skills, customCommands] = await Promise.all([
         agentServiceRef.current?.loadProjectInstructions(),
         agentServiceRef.current?.listSkills() ?? [],
+        loadCustomCommands(settings.cwd, settings.permissionRules ?? []),
       ]);
-      appendAssistantNote(helpMessage(settings, instructions?.file, skills));
+      appendAssistantNote(helpMessage(settings, instructions?.file, skills, customCommands));
       return;
     }
-    if (prompt === '/plan') {
-      setInputPrompt('');
+    if (lowerPrompt === '/plan') {
+      clearComposerInput();
       const on = !settings.planMode;
       onSetPlanMode(on);
       const t = translations[settings.language];
       appendAssistantNote(on ? t.planModeOnNote : t.planModeOffNote);
       return;
     }
-    if (prompt === '/learn') {
-      setInputPrompt('');
+    if (lowerPrompt === '/learn') {
+      clearComposerInput();
       const on = !settings.learnMode;
       onSetLearnMode(on);
       const t = translations[settings.language];
       appendAssistantNote(on ? t.learnModeOnNote : t.learnModeOffNote);
       return;
     }
-    if (prompt === '/undo') {
-      setInputPrompt('');
+    if (lowerPrompt === '/undo') {
+      clearComposerInput();
       const last = [...messagesRef.current]
         .reverse()
         .find((m) => checkpointsRef.current.has(m.id) && !m.checkpoint?.revertedAt);
@@ -332,7 +363,7 @@ export function useAgentChat({
     }
     const defenseCommand = parseDefenseCommand(prompt);
     if (defenseCommand?.kind === 'stop' && !currentDefense(messagesRef.current)) {
-      setInputPrompt('');
+      clearComposerInput();
       appendAssistantNote(translations[settings.language].defenseNotRunning);
       return;
     }
@@ -355,27 +386,35 @@ export function useAgentChat({
     } else if (defenseCommand) {
       // the rehearsal's brief and notes come from planDefenseTurn below
     } else if (prompt.startsWith('/')) {
-      const hit = matchSkillCommand(prompt, await agent.listSkills());
-      if (hit) {
-        try {
-          skillBlock = skillInvocationBlock(hit.skill, await readSkill(hit.skill, settings.cwd));
-        } catch (err: any) {
-          appendAssistantNote(`**Skill \`${hit.skill.name}\`:** ${err?.message || String(err)}`, true);
-          return;
+      const slashName = extractSlashCommandName(prompt);
+      if (slashName && !isBuiltinCommandName(slashName)) {
+        const customHit = matchCustomCommand(prompt, await loadCustomCommands(settings.cwd, settings.permissionRules ?? []));
+        if (customHit) {
+          skillBlock = customCommandInvocationBlock(customHit.command, customHit.rest);
+        } else {
+          const hit = matchSkillCommand(prompt, await agent.listSkills());
+          if (hit) {
+            try {
+              skillBlock = skillInvocationBlock(hit.skill, await readSkill(hit.skill, settings.cwd));
+            } catch (err: any) {
+              appendAssistantNote(`**Skill \`${hit.skill.name}\`:** ${err?.message || String(err)}`, true);
+              return;
+            }
+          } else if (/^\/[\w-]+$/.test(prompt)) {
+            clearComposerInput();
+            appendAssistantNote(
+              settings.language === 'en'
+                ? `Unknown command \`${prompt}\` — type \`/help\` to see commands and skills.`
+                : `ไม่รู้จักคำสั่ง \`${prompt}\` — พิมพ์ \`/help\` เพื่อดูคำสั่งและ skill ที่มี`
+            );
+            return;
+          }
         }
-      } else if (/^\/[\w-]+$/.test(prompt)) {
-        setInputPrompt('');
-        appendAssistantNote(
-          settings.language === 'en'
-            ? `Unknown command \`${prompt}\` — type \`/help\` to see commands and skills.`
-            : `ไม่รู้จักคำสั่ง \`${prompt}\` — พิมพ์ \`/help\` เพื่อดูคำสั่งและ skill ที่มี`
-        );
-        return;
       }
     }
     // A rehearsal turn is read-only and counts as an answer, so a command such as /report could neither write nor be an answer
     if (skillBlock && !defenseCommand && currentDefense(messagesRef.current)) {
-      setInputPrompt('');
+      clearComposerInput();
       appendAssistantNote(translations[settings.language].defenseCommandBusy);
       return;
     }

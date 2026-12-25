@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { matchSlidesCommand, slidesBrief } from './slides';
 
 describe('/slides', () => {
-  it('matches the command with or without a request', () => {
+  it('matches the command with or without a request (case-insensitive)', () => {
     expect(matchSlidesCommand('/slides')).toBe('');
     expect(matchSlidesCommand('  /slides  ')).toBe('');
+    expect(matchSlidesCommand('/SLIDES')).toBe('');
+    expect(matchSlidesCommand('/Slides 10 min')).toBe('10 min');
     expect(matchSlidesCommand('/slides 10 นาที ผู้นำเสนอ 2 คน')).toBe('10 นาที ผู้นำเสนอ 2 คน');
-    expect(matchSlidesCommand('/slides\nfor the final')).toBe('for the final');
+    expect(matchSlidesCommand('/SLIDES\nfor the final')).toBe('for the final');
+    expect(matchSlidesCommand('/SLIDES\r\nfor the final')).toBe('for the final');
     expect(matchSlidesCommand('/slideshow')).toBeNull();
+    expect(matchSlidesCommand('/SLIDESHOW')).toBeNull();
     expect(matchSlidesCommand('make /slides')).toBeNull();
   });
 

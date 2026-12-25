@@ -11,8 +11,12 @@ export const SLIDES_COMMAND = '/slides';
 /** The extra request after `/slides` ('' when there is none), or null when the prompt is not this command */
 export function matchSlidesCommand(prompt: string): string | null {
   const text = prompt.trim();
-  if (text === SLIDES_COMMAND) return '';
-  return text.startsWith(`${SLIDES_COMMAND} `) || text.startsWith(`${SLIDES_COMMAND}\n`) ? text.slice(SLIDES_COMMAND.length).trim() : null;
+  const lower = text.toLowerCase();
+  if (lower === SLIDES_COMMAND) return '';
+  if (lower.startsWith(SLIDES_COMMAND) && /\s/.test(text[SLIDES_COMMAND.length])) {
+    return text.slice(SLIDES_COMMAND.length).trim();
+  }
+  return null;
 }
 
 interface SlidesWords {
